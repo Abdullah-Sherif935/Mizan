@@ -50,3 +50,8 @@ Its core differentiator is an **Account-Based Financial Management System** powe
 - [Deployment Guide](docs/DEPLOYMENT.md)
 - [Known Issues & Environment Limitations](docs/KNOWN_ISSUES.md)
 - [**Final Implementation Report**](docs/FINAL_IMPLEMENTATION_REPORT.md)
+- [**Pre-Production Audit Report**](docs/PRE_PRODUCTION_AUDIT_REPORT.md)
+- [Accounting Validation Report](docs/ACCOUNTING_VALIDATION_REPORT.md)
+- [Security Audit Report](docs/SECURITY_AUDIT_REPORT.md)
+- [Performance Report](docs/PERFORMANCE_REPORT.md)
+- [Production Release Checklist](docs/PRODUCTION_RELEASE_CHECKLIST.md)

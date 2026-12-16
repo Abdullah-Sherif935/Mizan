@@ -6,12 +6,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../core/security/security_services.dart';
+import '../../sync/data/local_database.dart';
+import '../../sync/data/sync_engine.dart';
 
 class AuthRepository {
-  AuthRepository(this._client, this._secureStorage);
+  AuthRepository(this._client, this._secureStorage, this._localDb);
 
   final SupabaseClient _client;
   final SecureStorageService _secureStorage;
+  final LocalDatabase _localDb;
   bool _googleInitialized = false;
 
   User? get currentUser => _client.auth.currentUser;
@@ -117,6 +120,36 @@ class AuthRepository {
     return response;
   }
 
+  Future<void> sendPasswordReset(String email) async {
+    final redirect = kIsWeb ? Uri.base.origin : AppConfig.oauthRedirectUrl;
+    await _client.auth.resetPasswordForEmail(
+      email.trim(),
+      redirectTo: redirect,
+    );
+  }
+
+  /// Converts raw Supabase/network exceptions into safe user-facing messages
+  /// without leaking internal stack traces, tokens, or sensitive credentials.
+  static String formatAuthError(Object error) {
+    if (error is AuthException) {
+      final msg = error.message.toLowerCase();
+      if (msg.contains('invalid login credentials')) {
+        return 'Incorrect email or password. Please check your credentials and try again.';
+      }
+      if (msg.contains('email not confirmed')) {
+        return 'Please verify your email address using the link sent to your inbox before signing in.';
+      }
+      if (msg.contains('user already registered')) {
+        return 'An account with this email already exists. Please sign in instead.';
+      }
+      if (msg.contains('rate limit') || msg.contains('too many')) {
+        return 'Too many attempts. Please wait a moment and try again.';
+      }
+      return error.message;
+    }
+    return 'Authentication failed. Please check your internet connection and try again.';
+  }
+
   Future<void> signOut() async {
     if (!kIsWeb && _googleInitialized) {
       try {
@@ -124,6 +157,7 @@ class AuthRepository {
       } catch (_) {}
     }
     await _secureStorage.deleteAll();
+    await _localDb.clearCache();
     await _client.auth.signOut();
   }
 
@@ -145,6 +179,7 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepository(
     ref.watch(supabaseClientProvider),
     ref.watch(secureStorageProvider),
+    ref.watch(localDatabaseProvider),
   );
 });
 

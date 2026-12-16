@@ -171,6 +171,8 @@ class SyncEngine {
     return lower.contains('exceeds remaining') ||
         lower.contains('currency mismatch') ||
         lower.contains('not found') ||
+        lower.contains('archived account') ||
+        lower.contains('immutable') ||
         lower.contains('already been reversed') ||
         lower.contains('cannot record payment') ||
         lower.contains('double-entry violation') ||

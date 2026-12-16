@@ -7,6 +7,29 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+async function collectUserStoragePaths(
+  adminClient: ReturnType<typeof createClient>,
+  bucket: string,
+  prefix: string,
+): Promise<string[]> {
+  const paths: string[] = [];
+  const { data: items, error } = await adminClient.storage
+    .from(bucket)
+    .list(prefix, { limit: 1000 });
+  if (error || !items) return paths;
+
+  for (const item of items) {
+    const fullPath = `${prefix}/${item.name}`;
+    if (item.id === null) {
+      const nested = await collectUserStoragePaths(adminClient, bucket, fullPath);
+      paths.push(...nested);
+    } else {
+      paths.push(fullPath);
+    }
+  }
+  return paths;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -45,12 +68,10 @@ Deno.serve(async (req: Request) => {
 
     const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey);
 
-    const { data: files } = await adminClient.storage
-      .from("mizan-attachments")
-      .list(user.id, { limit: 1000 });
-    if (files && files.length > 0) {
-      const paths = files.map((f) => `${user.id}/${f.name}`);
-      await adminClient.storage.from("mizan-attachments").remove(paths);
+    const filePaths = await collectUserStoragePaths(adminClient, "mizan-attachments", user.id);
+    for (let i = 0; i < filePaths.length; i += 100) {
+      const batch = filePaths.slice(i, i + 100);
+      await adminClient.storage.from("mizan-attachments").remove(batch);
     }
 
     const { error: deleteError } = await adminClient.auth.admin.deleteUser(user.id);
@@ -61,10 +82,13 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    return new Response(JSON.stringify({ deleted: true, user_id: user.id }), {
-      status: 200,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return new Response(
+      JSON.stringify({ deleted: true, user_id: user.id, files_removed: filePaths.length }),
+      {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      },
+    );
   } catch (err) {
     return new Response(JSON.stringify({ error: String(err) }), {
       status: 500,

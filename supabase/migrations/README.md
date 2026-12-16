@@ -1,0 +1,19 @@
+# Mizan Supabase Migrations
+
+All 7 migrations below have been applied directly to the connected Mizan Supabase project (`wfnpqxywslryoyxpniwa`, PostgreSQL 17.12):
+
+| Version | Name | Summary |
+|---|---|---|
+| `20261216091155` | `0001_mizan_core_schema` | 15 relational tables (`UUID` PKs, `NUMERIC(19,4)` money), composite ownership FKs, `set_updated_at` triggers, deferred double-entry balance trigger `trg_verify_journal_entry_balance` |
+| `20261216091220` | `0002_mizan_rls_and_storage` | RLS on 15/15 tables (`TO authenticated`, `(select auth.uid())`), `v_account_balances` (`security_invoker = true`), private `mizan-attachments` bucket + ownership storage policies |
+| `20261216092137` | `0003_mizan_ledger_rpcs` | `ensure_currency_ledger_accounts`, `ensure_user_bootstrap`, `get_system_ledger_account_id`, `create_financial_account`, `post_income`, `post_expense`, `post_transfer`, `post_adjustment` |
+| `20261216092600` | `0004_mizan_debt_recurring_dashboard_rpcs` | `create_debt_entry`, `record_debt_payment`, `reverse_journal_entry`, `process_due_recurring_transactions`, `get_dashboard_summary` |
+| `20261216092620` | `0005_mizan_analytics_rpcs` | `get_budget_progress`, `get_spending_by_category`, `get_monthly_cashflow_series` |
+| `20261216092654` | `0006_mizan_fk_covering_indexes` | 21 composite foreign-key covering indexes |
+| `202612161107...` | `0007_mizan_preprod_integrity_hardening` | Immutability `BEFORE UPDATE` triggers on `accounts`, `journal_entries`, `debts`; archived-account posting guards; initial debt reversal reconciliation & active-payment block |
+
+To pull the full declarative DDL snapshot with Supabase CLI on any workstation:
+```bash
+supabase link --project-ref wfnpqxywslryoyxpniwa
+supabase db pull
+```

@@ -40,7 +40,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       await ref.read(authRepositoryProvider).signInWithGoogle();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString());
+        setState(() => _error = AuthRepository.formatAuthError(e));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -74,7 +74,47 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         );
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = AuthRepository.formatAuthError(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _handleForgotPassword() async {
+    final l10n = AppLocalizations.of(context);
+    final resetCtrl = TextEditingController(text: _emailCtrl.text.trim());
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.t('forgot_password')),
+        content: TextField(
+          controller: resetCtrl,
+          keyboardType: TextInputType.emailAddress,
+          decoration: InputDecoration(labelText: l10n.t('email')),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.t('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.t('send_reset_link')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !resetCtrl.text.contains('@')) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      await ref.read(authRepositoryProvider).sendPasswordReset(resetCtrl.text);
+      if (mounted) setState(() => _info = l10n.t('reset_password_sent'));
+    } catch (e) {
+      if (mounted) setState(() => _error = AuthRepository.formatAuthError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -275,6 +315,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 8),
+                                if (!_isSignUp)
+                                  Align(
+                                    alignment: AlignmentDirectional.centerEnd,
+                                    child: TextButton(
+                                      onPressed: _loading ? null : _handleForgotPassword,
+                                      child: Text(l10n.t('forgot_password')),
+                                    ),
+                                  ),
                                 TextButton(
                                   onPressed: _loading
                                       ? null

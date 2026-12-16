@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mizan/domain/financial_engine/ledger_models.dart';
 import 'package:mizan/domain/financial_engine/money.dart';
@@ -8,8 +10,17 @@ import 'package:mizan/features/transactions/domain/transaction_model.dart';
 
 void main() {
   const service = ExportService();
+  late ByteData regularFont;
+  late ByteData boldFont;
 
-  test('CSV export preserves exact decimal strings and headers', () {
+  setUpAll(() {
+    final regBytes = File('assets/fonts/Amiri-Regular.ttf').readAsBytesSync();
+    final boldBytes = File('assets/fonts/Amiri-Bold.ttf').readAsBytesSync();
+    regularFont = ByteData.sublistView(regBytes);
+    boldFont = ByteData.sublistView(boldBytes);
+  });
+
+  test('CSV export preserves exact decimal strings, Arabic text, and headers', () {
     final csvText = service.buildTransactionsCsv([
       TransactionRecord(
         id: 't1',
@@ -20,7 +31,7 @@ void main() {
         currencyCode: 'EGP',
         amount: Money.parse('245.75', currencyCode: 'EGP'),
         feeAmount: Money.zero(currencyCode: 'EGP'),
-        description: 'Supermarket Groceries',
+        description: 'Supermarket Groceries — بقالة',
         accountName: 'Cash Wallet',
         categoryName: 'Groceries',
       ),
@@ -28,10 +39,10 @@ void main() {
 
     expect(csvText, contains('Date,Type,Status,Amount'));
     expect(csvText, contains('245.7500'));
-    expect(csvText, contains('Supermarket Groceries'));
+    expect(csvText, contains('Supermarket Groceries — بقالة'));
   });
 
-  test('PDF financial report generates non-empty valid PDF bytes', () async {
+  test('English PDF financial report embeds Unicode TTF font cleanly', () async {
     final pdfBytes = await service.buildFinancialReportPdf(
       summary: DashboardSummary.empty('EGP'),
       accounts: [
@@ -56,10 +67,61 @@ void main() {
       ],
       transactions: const [],
       periodLabel: 'December 2026',
+      isArabic: false,
+      regularFontOverride: regularFont,
+      boldFontOverride: boldFont,
     );
 
-    expect(pdfBytes.length, greaterThan(500));
-    // Standard PDF magic header "%PDF"
+    expect(pdfBytes.length, greaterThan(5000));
+    expect(String.fromCharCodes(pdfBytes.take(4)), '%PDF');
+  });
+
+  test('Arabic RTL PDF financial report renders Arabic text cleanly with embedded Amiri TTF', () async {
+    final pdfBytes = await service.buildFinancialReportPdf(
+      summary: DashboardSummary.empty('EGP'),
+      accounts: [
+        FinancialAccount(
+          id: 'a1',
+          userId: 'u1',
+          ledgerAccountId: 'l1',
+          name: 'حساب الراتب البنكي',
+          type: FinancialAccountType.bank,
+          isLiability: false,
+          currencyCode: 'EGP',
+          openingBalance: Money.parse('15000.50', currencyCode: 'EGP'),
+          balance: Money.parse('15000.50', currencyCode: 'EGP'),
+          amountOwed: Money.zero(currencyCode: 'EGP'),
+          icon: 'account_balance',
+          colorHex: '#0F766E',
+          includeInNetWorth: true,
+          isArchived: false,
+          sortOrder: 0,
+          createdAt: DateTime.utc(2026, 12, 1),
+        ),
+      ],
+      transactions: [
+        TransactionRecord(
+          id: 't-ar',
+          userId: 'u1',
+          entryType: JournalEntryType.expense,
+          status: JournalEntryStatus.posted,
+          entryDate: DateTime.utc(2026, 12, 10),
+          currencyCode: 'EGP',
+          amount: Money.parse('520.25', currencyCode: 'EGP'),
+          feeAmount: Money.zero(currencyCode: 'EGP'),
+          description: 'مشتريات السوبرماركت الشهرية',
+          accountName: 'حساب الراتب البنكي',
+          categoryName: 'Groceries',
+          categoryNameAr: 'بقالة وسوبرماركت',
+        ),
+      ],
+      periodLabel: 'ديسمبر 2026',
+      isArabic: true,
+      regularFontOverride: regularFont,
+      boldFontOverride: boldFont,
+    );
+
+    expect(pdfBytes.length, greaterThan(10000));
     expect(String.fromCharCodes(pdfBytes.take(4)), '%PDF');
   });
 }

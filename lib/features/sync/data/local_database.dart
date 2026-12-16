@@ -154,6 +154,20 @@ class LocalDatabase {
     return jsonDecode(rows.first['payload_json'] as String);
   }
 
+  /// Wipes locally cached read snapshots on logout to prevent cross-account visibility on shared devices.
+  Future<void> clearCache() async {
+    if (kIsWeb) {
+      final prefs = await SharedPreferences.getInstance();
+      final keys = prefs.getKeys().where((k) => k.startsWith(_webCachePrefix)).toList();
+      for (final k in keys) {
+        await prefs.remove(k);
+      }
+      return;
+    }
+    final db = await _getDb();
+    await db!.delete('kv_cache');
+  }
+
   Future<List<SyncOperation>> _readWebQueue() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_webQueueKey);

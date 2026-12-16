@@ -413,6 +413,108 @@ void main() {
       expect(summary.netWorth.toDbString(), '12000.0000');
     });
 
+    test('reversing a transfer with fee restores exact balances and zeroes net worth & cashflow impact', () {
+      final now = DateTime.utc(2026, 12, 10);
+      final transfer = engine.buildTransferEntry(
+        entryId: 'e-trn-rev',
+        sourceAccountId: 'acc-bank',
+        sourceLedgerId: 'led-bank',
+        sourceCurrency: 'EGP',
+        destinationAccountId: 'acc-wallet',
+        destinationLedgerId: 'led-wallet',
+        destinationCurrency: 'EGP',
+        amount: Money.parse('1000', currencyCode: 'EGP'),
+        feeAmount: Money.parse('12.50', currencyCode: 'EGP'),
+        systemLedgers: egpLedgers,
+        entryDate: now,
+        description: 'ATM transfer',
+      );
+      final reversal = engine.buildReversalEntry(
+        reversalEntryId: 'e-trn-rev-mirror',
+        original: transfer,
+        reversalDate: now,
+        reason: 'Cancelled ATM',
+      );
+
+      expect(reversal.lines.length, 4);
+      expect(reversal.isBalanced, isTrue);
+
+      final bankBal = engine.calculateAccountBalance(
+        ledgerAccountId: 'led-bank',
+        currencyCode: 'EGP',
+        entries: [transfer, reversal],
+      );
+      final walletBal = engine.calculateAccountBalance(
+        ledgerAccountId: 'led-wallet',
+        currencyCode: 'EGP',
+        entries: [transfer, reversal],
+      );
+      final feeBal = engine.calculateAccountBalance(
+        ledgerAccountId: 'sys-fee-egp',
+        currencyCode: 'EGP',
+        entries: [transfer, reversal],
+      );
+
+      expect(bankBal.toDbString(), '0.0000');
+      expect(walletBal.toDbString(), '0.0000');
+      expect(feeBal.toDbString(), '0.0000');
+    });
+
+    test('performance benchmark: computes exact decimal balances & position across 10,000 entries cleanly', () {
+      final base = DateTime.utc(2026, 1, 1);
+      final entries = List<BalancedJournalEntry>.generate(10000, (i) {
+        if (i.isEven) {
+          return engine.buildIncomeEntry(
+            entryId: 'inc-$i',
+            accountId: 'acc-main',
+            accountLedgerId: 'led-main',
+            amount: Money.parse('100.25', currencyCode: 'EGP'),
+            systemLedgers: egpLedgers,
+            entryDate: base.add(Duration(minutes: i)),
+          );
+        } else {
+          return engine.buildExpenseEntry(
+            entryId: 'exp-$i',
+            accountId: 'acc-main',
+            accountLedgerId: 'led-main',
+            amount: Money.parse('40.10', currencyCode: 'EGP'),
+            systemLedgers: egpLedgers,
+            entryDate: base.add(Duration(minutes: i)),
+          );
+        }
+      });
+
+      final sw = Stopwatch()..start();
+      final bal = engine.calculateAccountBalance(
+        ledgerAccountId: 'led-main',
+        currencyCode: 'EGP',
+        entries: entries,
+      );
+      final summary = engine.calculateFinancialPosition(
+        currencyCode: 'EGP',
+        accounts: [
+          AccountSnapshot(
+            id: 'acc-main',
+            ledgerAccountId: 'led-main',
+            currencyCode: 'EGP',
+            isLiability: false,
+            balance: bal,
+          ),
+        ],
+        debts: const [],
+        entries: entries,
+        periodStart: DateTime.utc(2026, 1, 1),
+        periodEnd: DateTime.utc(2027, 1, 1),
+      );
+      sw.stop();
+
+      // 5000 * 100.25 - 5000 * 40.10 = 501250 - 200500 = 300750.0000
+      expect(bal.toDbString(), '300750.0000');
+      expect(summary.netWorth.toDbString(), '300750.0000');
+      expect(summary.netCashFlow.toDbString(), '300750.0000');
+      expect(sw.elapsedMilliseconds, lessThan(2000));
+    });
+
     test('rejects unbalanced journal entries at construction time', () {
       expect(
         () => BalancedJournalEntry(

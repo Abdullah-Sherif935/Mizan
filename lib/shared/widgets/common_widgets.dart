@@ -13,6 +13,16 @@ import '../../features/savings_goals/data/savings_goals_repository.dart';
 import '../../features/settings/presentation/preferences_controller.dart';
 import '../../features/sync/data/sync_engine.dart';
 
+class TransactionsRevisionNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+  void bump() => state = state + 1;
+}
+
+final transactionsRevisionProvider = NotifierProvider<TransactionsRevisionNotifier, int>(
+  TransactionsRevisionNotifier.new,
+);
+
 /// Refreshes all financial read providers after any ledger mutation.
 void invalidateFinancialProviders(WidgetRef ref) {
   ref.invalidate(accountsListProvider);
@@ -24,6 +34,7 @@ void invalidateFinancialProviders(WidgetRef ref) {
   ref.invalidate(budgetProgressProvider);
   ref.invalidate(recurringRulesProvider);
   ref.invalidate(savingsGoalsProvider);
+  ref.read(transactionsRevisionProvider.notifier).bump();
   ref.read(syncControllerProvider.notifier).refreshQueue();
 }
 

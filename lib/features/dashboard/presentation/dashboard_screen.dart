@@ -95,11 +95,11 @@ class DashboardScreen extends ConsumerWidget {
                   segments: [
                     ButtonSegment(
                       value: DashboardPeriodMode.monthly,
-                      label: Text(l10n.t('period_monthly')),
+                      label: Text(l10n.t('period_monthly'), maxLines: 1, softWrap: false),
                     ),
                     ButtonSegment(
                       value: DashboardPeriodMode.yearly,
-                      label: Text(l10n.t('period_yearly')),
+                      label: Text(l10n.t('period_yearly'), maxLines: 1, softWrap: false),
                     ),
                   ],
                   selected: {period.mode},

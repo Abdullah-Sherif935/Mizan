@@ -306,6 +306,13 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
 
+    // Automatically refresh paginated transaction list whenever any ledger mutation occurs
+    ref.listen<int>(transactionsRevisionProvider, (prev, next) {
+      if (prev != null && prev != next) {
+        _load(reset: true);
+      }
+    });
+
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.t('transactions_title')),

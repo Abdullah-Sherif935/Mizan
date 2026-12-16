@@ -44,6 +44,7 @@ class ReportsScreen extends ConsumerWidget {
         accounts: accounts,
         transactions: txns,
         periodLabel: periodLabel,
+        isArabic: l10n.isArabic,
       );
     }
 
