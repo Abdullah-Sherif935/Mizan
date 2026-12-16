@@ -183,6 +183,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                               children: [
                                 if (_isSignUp) ...[
                                   TextFormField(
+                                    key: const ValueKey('auth_full_name'),
                                     controller: _nameCtrl,
                                     decoration: InputDecoration(
                                       labelText: l10n.t('full_name'),
@@ -195,6 +196,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                                   const SizedBox(height: 12),
                                 ],
                                 TextFormField(
+                                  key: const ValueKey('auth_email'),
                                   controller: _emailCtrl,
                                   keyboardType: TextInputType.emailAddress,
                                   decoration: InputDecoration(
@@ -207,6 +209,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                                 ),
                                 const SizedBox(height: 12),
                                 TextFormField(
+                                  key: const ValueKey('auth_password'),
                                   controller: _passwordCtrl,
                                   obscureText: true,
                                   decoration: InputDecoration(

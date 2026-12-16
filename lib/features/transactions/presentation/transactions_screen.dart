@@ -390,14 +390,24 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
                             final t = _items[index];
                             final isIncome = t.entryType == JournalEntryType.income ||
-                                t.entryType == JournalEntryType.debtCollection;
+                                t.entryType == JournalEntryType.debtCollection ||
+                                t.entryType == JournalEntryType.debtBorrowed;
                             final isTransfer = t.entryType == JournalEntryType.transfer;
-                            final color = isTransfer
-                                ? AppColors.transfer
-                                : (isIncome ? AppColors.income : AppColors.expense);
-                            final icon = isTransfer
-                                ? Icons.swap_horiz_rounded
-                                : (isIncome ? Icons.south_west_rounded : Icons.north_east_rounded);
+                            final isNeutral = t.entryType == JournalEntryType.openingBalance ||
+                                t.entryType == JournalEntryType.adjustment ||
+                                t.entryType == JournalEntryType.reversal;
+                            final color = isNeutral
+                                ? AppColors.primary
+                                : (isTransfer
+                                    ? AppColors.transfer
+                                    : (isIncome ? AppColors.income : AppColors.expense));
+                            final icon = isNeutral
+                                ? Icons.tune_rounded
+                                : (isTransfer
+                                    ? Icons.swap_horiz_rounded
+                                    : (isIncome
+                                        ? Icons.south_west_rounded
+                                        : Icons.north_east_rounded));
 
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 8),
@@ -405,6 +415,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                 onTap: () async {
                                   final changed = await showModalBottomSheet<bool>(
                                     context: context,
+                                    useRootNavigator: true,
                                     isScrollControlled: true,
                                     useSafeArea: true,
                                     builder: (_) => TransactionDetailSheet(transaction: t),

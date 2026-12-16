@@ -431,16 +431,23 @@ class DashboardScreen extends ConsumerWidget {
                 return Column(
                   children: txns.map((t) {
                     final isIncome = t.entryType == JournalEntryType.income ||
-                        t.entryType == JournalEntryType.debtCollection;
+                        t.entryType == JournalEntryType.debtCollection ||
+                        t.entryType == JournalEntryType.debtBorrowed;
                     final isTransfer = t.entryType == JournalEntryType.transfer;
-                    final color = isTransfer
-                        ? AppColors.transfer
-                        : (isIncome ? AppColors.income : AppColors.expense);
+                    final isNeutral = t.entryType == JournalEntryType.openingBalance ||
+                        t.entryType == JournalEntryType.adjustment ||
+                        t.entryType == JournalEntryType.reversal;
+                    final color = isNeutral
+                        ? AppColors.primary
+                        : (isTransfer
+                            ? AppColors.transfer
+                            : (isIncome ? AppColors.income : AppColors.expense));
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: MizanCard(
                         onTap: () => showModalBottomSheet<void>(
                           context: context,
+                          useRootNavigator: true,
                           isScrollControlled: true,
                           useSafeArea: true,
                           builder: (_) => TransactionDetailSheet(transaction: t),

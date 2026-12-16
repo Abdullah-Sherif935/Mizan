@@ -53,6 +53,7 @@ class MizanShellScaffold extends ConsumerWidget {
     void openAddTransaction() {
       showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) => const AddTransactionSheet(),
