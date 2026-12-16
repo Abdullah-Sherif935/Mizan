@@ -1,0 +1,304 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_localizations.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../settings/presentation/preferences_controller.dart';
+import '../data/auth_repository.dart';
+
+class SignInScreen extends ConsumerStatefulWidget {
+  const SignInScreen({super.key});
+
+  @override
+  ConsumerState<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends ConsumerState<SignInScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  bool _isSignUp = false;
+  bool _loading = false;
+  String? _error;
+  String? _info;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleGoogle() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      await ref.read(authRepositoryProvider).signInWithGoogle();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _handleEmailSubmit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      final repo = ref.read(authRepositoryProvider);
+      if (_isSignUp) {
+        final res = await repo.signUpWithEmail(
+          email: _emailCtrl.text,
+          password: _passwordCtrl.text,
+          fullName: _nameCtrl.text,
+        );
+        if (res.session == null && mounted) {
+          setState(() {
+            _info = 'Check your email inbox to confirm your account, then sign in.';
+          });
+        }
+      } else {
+        await repo.signInWithEmail(
+          email: _emailCtrl.text,
+          password: _passwordCtrl.text,
+        );
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final prefs = ref.watch(preferencesProvider);
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [AppColors.primary, AppColors.primaryLight],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Icon(Icons.balance, color: Colors.white, size: 24),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            l10n.t('app_name'),
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(value: 'en', label: Text('EN')),
+                          ButtonSegment(value: 'ar', label: Text('عربي')),
+                        ],
+                        selected: {prefs.localeCode},
+                        onSelectionChanged: (s) =>
+                            ref.read(preferencesProvider.notifier).setLocale(s.first),
+                        showSelectedIcon: false,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 32),
+                  Text(
+                    l10n.t('welcome_back'),
+                    style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    l10n.t('sign_in_subtitle'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: _loading ? null : _handleGoogle,
+                            icon: const Icon(Icons.g_mobiledata_rounded, size: 28),
+                            label: Text(l10n.t('continue_with_google')),
+                          ),
+                          const SizedBox(height: 18),
+                          Row(
+                            children: [
+                              const Expanded(child: Divider()),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                child: Text(
+                                  l10n.t('or_email'),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              const Expanded(child: Divider()),
+                            ],
+                          ),
+                          const SizedBox(height: 18),
+                          Form(
+                            key: _formKey,
+                            child: Column(
+                              children: [
+                                if (_isSignUp) ...[
+                                  TextFormField(
+                                    controller: _nameCtrl,
+                                    decoration: InputDecoration(
+                                      labelText: l10n.t('full_name'),
+                                      prefixIcon: const Icon(Icons.person_outline),
+                                    ),
+                                    validator: (v) => (v == null || v.trim().isEmpty)
+                                        ? l10n.t('required_field')
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                TextFormField(
+                                  controller: _emailCtrl,
+                                  keyboardType: TextInputType.emailAddress,
+                                  decoration: InputDecoration(
+                                    labelText: l10n.t('email'),
+                                    prefixIcon: const Icon(Icons.email_outlined),
+                                  ),
+                                  validator: (v) => (v == null || !v.contains('@'))
+                                      ? l10n.t('required_field')
+                                      : null,
+                                ),
+                                const SizedBox(height: 12),
+                                TextFormField(
+                                  controller: _passwordCtrl,
+                                  obscureText: true,
+                                  decoration: InputDecoration(
+                                    labelText: l10n.t('password'),
+                                    prefixIcon: const Icon(Icons.lock_outline),
+                                  ),
+                                  validator: (v) => (v == null || v.length < 6)
+                                      ? 'Min 6 characters'
+                                      : null,
+                                ),
+                                const SizedBox(height: 16),
+                                if (_error != null) ...[
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.expenseSoft,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      _error!,
+                                      style: const TextStyle(
+                                        color: AppColors.expense,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_info != null) ...[
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.incomeSoft,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      _info!,
+                                      style: const TextStyle(
+                                        color: AppColors.income,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton(
+                                    onPressed: _loading ? null : _handleEmailSubmit,
+                                    child: _loading
+                                        ? const SizedBox(
+                                            height: 20,
+                                            width: 20,
+                                            child: CircularProgressIndicator(strokeWidth: 2),
+                                          )
+                                        : Text(
+                                            _isSignUp
+                                                ? l10n.t('create_account')
+                                                : l10n.t('sign_in'),
+                                          ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                TextButton(
+                                  onPressed: _loading
+                                      ? null
+                                      : () => setState(() {
+                                            _isSignUp = !_isSignUp;
+                                            _error = null;
+                                            _info = null;
+                                          }),
+                                  child: Text(
+                                    _isSignUp
+                                        ? l10n.t('switch_to_signin')
+                                        : l10n.t('switch_to_signup'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

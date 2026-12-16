@@ -1,0 +1,267 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/config/supabase_client.dart';
+import '../../../domain/financial_engine/money.dart';
+import '../../auth/data/auth_repository.dart';
+import '../../settings/presentation/preferences_controller.dart';
+
+enum DashboardPeriodMode { monthly, yearly }
+
+class DashboardPeriod {
+  const DashboardPeriod({
+    required this.mode,
+    required this.year,
+    required this.month,
+  });
+
+  final DashboardPeriodMode mode;
+  final int year;
+  final int month;
+
+  DateTime get startUtc => mode == DashboardPeriodMode.monthly
+      ? DateTime.utc(year, month, 1)
+      : DateTime.utc(year, 1, 1);
+
+  DateTime get endUtc => mode == DashboardPeriodMode.monthly
+      ? DateTime.utc(year, month + 1, 1)
+      : DateTime.utc(year + 1, 1, 1);
+
+  DashboardPeriod copyWith({DashboardPeriodMode? mode, int? year, int? month}) {
+    return DashboardPeriod(
+      mode: mode ?? this.mode,
+      year: year ?? this.year,
+      month: month ?? this.month,
+    );
+  }
+}
+
+class DashboardSummary {
+  const DashboardSummary({
+    required this.currencyCode,
+    required this.accountAssets,
+    required this.accountLiabilities,
+    required this.moneyOwedToMe,
+    required this.moneyIOwe,
+    required this.totalAssets,
+    required this.totalLiabilities,
+    required this.netWorth,
+    required this.periodIncome,
+    required this.periodExpenses,
+    required this.netCashFlow,
+  });
+
+  final String currencyCode;
+  final Money accountAssets;
+  final Money accountLiabilities;
+  final Money moneyOwedToMe;
+  final Money moneyIOwe;
+  final Money totalAssets;
+  final Money totalLiabilities;
+  final Money netWorth;
+  final Money periodIncome;
+  final Money periodExpenses;
+  final Money netCashFlow;
+
+  factory DashboardSummary.empty(String currency) {
+    final z = Money.zero(currencyCode: currency);
+    return DashboardSummary(
+      currencyCode: currency,
+      accountAssets: z,
+      accountLiabilities: z,
+      moneyOwedToMe: z,
+      moneyIOwe: z,
+      totalAssets: z,
+      totalLiabilities: z,
+      netWorth: z,
+      periodIncome: z,
+      periodExpenses: z,
+      netCashFlow: z,
+    );
+  }
+
+  factory DashboardSummary.fromMap(Map<String, dynamic> map) {
+    final cur = (map['currency_code'] as String?) ?? 'EGP';
+    return DashboardSummary(
+      currencyCode: cur,
+      accountAssets: Money.fromDynamic(map['account_assets'], currencyCode: cur),
+      accountLiabilities: Money.fromDynamic(map['account_liabilities'], currencyCode: cur),
+      moneyOwedToMe: Money.fromDynamic(map['money_owed_to_me'], currencyCode: cur),
+      moneyIOwe: Money.fromDynamic(map['money_i_owe'], currencyCode: cur),
+      totalAssets: Money.fromDynamic(map['total_assets'], currencyCode: cur),
+      totalLiabilities: Money.fromDynamic(map['total_liabilities'], currencyCode: cur),
+      netWorth: Money.fromDynamic(map['net_worth'], currencyCode: cur),
+      periodIncome: Money.fromDynamic(map['period_income'], currencyCode: cur),
+      periodExpenses: Money.fromDynamic(map['period_expenses'], currencyCode: cur),
+      netCashFlow: Money.fromDynamic(map['net_cash_flow'], currencyCode: cur),
+    );
+  }
+}
+
+class CategorySpendingSlice {
+  const CategorySpendingSlice({
+    required this.categoryName,
+    required this.categoryNameAr,
+    required this.colorHex,
+    required this.totalAmount,
+    required this.transactionCount,
+    this.categoryId,
+  });
+
+  final String? categoryId;
+  final String categoryName;
+  final String categoryNameAr;
+  final String colorHex;
+  final Money totalAmount;
+  final int transactionCount;
+
+  String localizedName(bool isArabic) => isArabic ? categoryNameAr : categoryName;
+
+  factory CategorySpendingSlice.fromMap(Map<String, dynamic> map, String currency) {
+    return CategorySpendingSlice(
+      categoryId: map['category_id'] as String?,
+      categoryName: (map['category_name'] as String?) ?? 'Uncategorized',
+      categoryNameAr: (map['category_name_ar'] as String?) ?? 'غير مصنف',
+      colorHex: (map['color_hex'] as String?) ?? '#64748B',
+      totalAmount: Money.fromDynamic(map['total_amount'], currencyCode: currency),
+      transactionCount: (map['transaction_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class MonthlyCashflowPoint {
+  const MonthlyCashflowPoint({
+    required this.monthNum,
+    required this.incomeTotal,
+    required this.expenseTotal,
+    required this.netCashflow,
+  });
+
+  final int monthNum;
+  final Money incomeTotal;
+  final Money expenseTotal;
+  final Money netCashflow;
+
+  factory MonthlyCashflowPoint.fromMap(Map<String, dynamic> map, String currency) {
+    return MonthlyCashflowPoint(
+      monthNum: (map['month_num'] as num).toInt(),
+      incomeTotal: Money.fromDynamic(map['income_total'], currencyCode: currency),
+      expenseTotal: Money.fromDynamic(map['expense_total'], currencyCode: currency),
+      netCashflow: Money.fromDynamic(map['net_cashflow'], currencyCode: currency),
+    );
+  }
+}
+
+class DashboardRepository {
+  DashboardRepository(this._client);
+  final SupabaseClient _client;
+
+  Future<DashboardSummary> fetchSummary({
+    required String currencyCode,
+    required DashboardPeriod period,
+  }) async {
+    final res = await _client.rpc('get_dashboard_summary', params: {
+      'p_currency': currencyCode,
+      'p_period_start': period.startUtc.toIso8601String(),
+      'p_period_end': period.endUtc.toIso8601String(),
+    });
+    if (res is Map<String, dynamic>) {
+      return DashboardSummary.fromMap(res);
+    }
+    return DashboardSummary.empty(currencyCode);
+  }
+
+  Future<List<CategorySpendingSlice>> fetchSpendingByCategory({
+    required String currencyCode,
+    required DashboardPeriod period,
+  }) async {
+    final res = await _client.rpc('get_spending_by_category', params: {
+      'p_currency': currencyCode,
+      'p_period_start': period.startUtc.toIso8601String(),
+      'p_period_end': period.endUtc.toIso8601String(),
+    });
+    return (res as List)
+        .cast<Map<String, dynamic>>()
+        .map((m) => CategorySpendingSlice.fromMap(m, currencyCode))
+        .toList();
+  }
+
+  Future<List<MonthlyCashflowPoint>> fetchMonthlySeries({
+    required int year,
+    required String currencyCode,
+  }) async {
+    final res = await _client.rpc('get_monthly_cashflow_series', params: {
+      'p_year': year,
+      'p_currency': currencyCode,
+    });
+    return (res as List)
+        .cast<Map<String, dynamic>>()
+        .map((m) => MonthlyCashflowPoint.fromMap(m, currencyCode))
+        .toList();
+  }
+}
+
+final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
+  return DashboardRepository(ref.watch(supabaseClientProvider));
+});
+
+class DashboardPeriodNotifier extends Notifier<DashboardPeriod> {
+  @override
+  DashboardPeriod build() {
+    final now = DateTime.now();
+    return DashboardPeriod(mode: DashboardPeriodMode.monthly, year: now.year, month: now.month);
+  }
+
+  void setMode(DashboardPeriodMode mode) => state = state.copyWith(mode: mode);
+
+  void previous() {
+    if (state.mode == DashboardPeriodMode.yearly) {
+      state = state.copyWith(year: state.year - 1);
+    } else {
+      final prev = DateTime(state.year, state.month - 1, 1);
+      state = state.copyWith(year: prev.year, month: prev.month);
+    }
+  }
+
+  void next() {
+    if (state.mode == DashboardPeriodMode.yearly) {
+      state = state.copyWith(year: state.year + 1);
+    } else {
+      final nxt = DateTime(state.year, state.month + 1, 1);
+      state = state.copyWith(year: nxt.year, month: nxt.month);
+    }
+  }
+}
+
+final dashboardPeriodProvider = NotifierProvider<DashboardPeriodNotifier, DashboardPeriod>(
+  DashboardPeriodNotifier.new,
+);
+
+final dashboardSummaryProvider = FutureProvider<DashboardSummary>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  final currency = ref.watch(preferencesProvider).defaultCurrency;
+  if (user == null) return DashboardSummary.empty(currency);
+  final period = ref.watch(dashboardPeriodProvider);
+  return ref
+      .watch(dashboardRepositoryProvider)
+      .fetchSummary(currencyCode: currency, period: period);
+});
+
+final spendingByCategoryProvider = FutureProvider<List<CategorySpendingSlice>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return [];
+  final currency = ref.watch(preferencesProvider).defaultCurrency;
+  final period = ref.watch(dashboardPeriodProvider);
+  return ref
+      .watch(dashboardRepositoryProvider)
+      .fetchSpendingByCategory(currencyCode: currency, period: period);
+});
+
+final monthlyCashflowSeriesProvider = FutureProvider<List<MonthlyCashflowPoint>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return [];
+  final currency = ref.watch(preferencesProvider).defaultCurrency;
+  final period = ref.watch(dashboardPeriodProvider);
+  return ref
+      .watch(dashboardRepositoryProvider)
+      .fetchMonthlySeries(year: period.year, currencyCode: currency);
+});

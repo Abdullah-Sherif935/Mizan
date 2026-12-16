@@ -1,0 +1,208 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/config/supabase_client.dart';
+import '../../../domain/financial_engine/ledger_models.dart';
+import '../../../domain/financial_engine/money.dart';
+import '../../auth/data/auth_repository.dart';
+import '../../sync/data/sync_engine.dart';
+import '../../sync/domain/sync_operation.dart';
+
+enum DebtStatus {
+  open('open'),
+  partiallyPaid('partially_paid'),
+  settled('settled'),
+  cancelled('cancelled');
+
+  const DebtStatus(this.dbValue);
+  final String dbValue;
+
+  static DebtStatus fromDb(String v) {
+    return DebtStatus.values.firstWhere(
+      (s) => s.dbValue == v,
+      orElse: () => DebtStatus.open,
+    );
+  }
+}
+
+class DebtRecord {
+  const DebtRecord({
+    required this.id,
+    required this.userId,
+    required this.direction,
+    required this.counterpartyName,
+    required this.originalAmount,
+    required this.remainingAmount,
+    required this.currencyCode,
+    required this.status,
+    required this.createdAt,
+    this.accountId,
+    this.dueDate,
+    this.notes,
+  });
+
+  final String id;
+  final String userId;
+  final DebtDirection direction;
+  final String counterpartyName;
+  final Money originalAmount;
+  final Money remainingAmount;
+  final String currencyCode;
+  final DebtStatus status;
+  final String? accountId;
+  final DateTime? dueDate;
+  final String? notes;
+  final DateTime createdAt;
+
+  Money get paidAmount => originalAmount - remainingAmount;
+
+  double get progressRatio {
+    if (originalAmount.isZero) return 1.0;
+    final paid = double.tryParse(paidAmount.toDbString()) ?? 0;
+    final orig = double.tryParse(originalAmount.toDbString()) ?? 1;
+    return (paid / orig).clamp(0.0, 1.0);
+  }
+
+  factory DebtRecord.fromMap(Map<String, dynamic> map) {
+    final cur = (map['currency_code'] as String?) ?? 'EGP';
+    return DebtRecord(
+      id: map['id'] as String,
+      userId: map['user_id'] as String,
+      direction: DebtDirection.fromDb(map['direction'] as String),
+      counterpartyName: map['counterparty_name'] as String,
+      originalAmount: Money.fromDynamic(map['original_amount'], currencyCode: cur),
+      remainingAmount: Money.fromDynamic(map['remaining_amount'], currencyCode: cur),
+      currencyCode: cur,
+      status: DebtStatus.fromDb(map['status'] as String),
+      accountId: map['account_id'] as String?,
+      dueDate: map['due_date'] != null ? DateTime.parse(map['due_date'] as String) : null,
+      notes: map['notes'] as String?,
+      createdAt: DateTime.parse(map['created_at'] as String),
+    );
+  }
+}
+
+class DebtPaymentRecord {
+  const DebtPaymentRecord({
+    required this.id,
+    required this.debtId,
+    required this.accountId,
+    required this.amount,
+    required this.currencyCode,
+    required this.paymentDate,
+    this.accountName,
+    this.notes,
+  });
+
+  final String id;
+  final String debtId;
+  final String accountId;
+  final String? accountName;
+  final Money amount;
+  final String currencyCode;
+  final DateTime paymentDate;
+  final String? notes;
+
+  factory DebtPaymentRecord.fromMap(Map<String, dynamic> map, String currencyCode) {
+    final acc = map['accounts'] as Map<String, dynamic>?;
+    return DebtPaymentRecord(
+      id: map['id'] as String,
+      debtId: map['debt_id'] as String,
+      accountId: map['account_id'] as String,
+      accountName: acc?['name'] as String?,
+      amount: Money.fromDynamic(map['amount'], currencyCode: currencyCode),
+      currencyCode: currencyCode,
+      paymentDate: DateTime.parse(map['payment_date'] as String),
+      notes: map['notes'] as String?,
+    );
+  }
+}
+
+class DebtsRepository {
+  DebtsRepository(this._client, this._syncEngine);
+  final SupabaseClient _client;
+  final SyncEngine _syncEngine;
+
+  Future<List<DebtRecord>> fetchDebts() async {
+    final rows = await _client
+        .from('debts')
+        .select()
+        .order('status', ascending: true)
+        .order('due_date', ascending: true, nullsFirst: false)
+        .order('created_at', ascending: false);
+    return (rows as List)
+        .cast<Map<String, dynamic>>()
+        .map(DebtRecord.fromMap)
+        .toList();
+  }
+
+  Future<List<DebtPaymentRecord>> fetchPayments(String debtId, String currencyCode) async {
+    final rows = await _client
+        .from('debt_payments')
+        .select('id, debt_id, account_id, amount, payment_date, notes, accounts(name)')
+        .eq('debt_id', debtId)
+        .order('payment_date', ascending: false);
+    return (rows as List)
+        .cast<Map<String, dynamic>>()
+        .map((m) => DebtPaymentRecord.fromMap(m, currencyCode))
+        .toList();
+  }
+
+  Future<SyncOperation> createDebt({
+    required String userId,
+    required DebtDirection direction,
+    required String counterpartyName,
+    required Money amount,
+    String? accountId,
+    DateTime? dueDate,
+    String? notes,
+  }) {
+    return _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.createDebt,
+      rpcParams: {
+        'p_direction': direction.dbValue,
+        'p_counterparty_name': counterpartyName.trim(),
+        'p_amount': amount.toDbString(),
+        'p_currency_code': amount.currencyCode,
+        'p_account_id': accountId,
+        'p_due_date': dueDate?.toIso8601String().split('T').first,
+        'p_entry_date': DateTime.now().toUtc().toIso8601String(),
+        'p_notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+      },
+    );
+  }
+
+  Future<SyncOperation> recordPayment({
+    required String userId,
+    required String debtId,
+    required String accountId,
+    required Money amount,
+    required DateTime paymentDate,
+    String? notes,
+  }) {
+    return _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.recordDebtPayment,
+      rpcParams: {
+        'p_debt_id': debtId,
+        'p_account_id': accountId,
+        'p_amount': amount.toDbString(),
+        'p_payment_date': paymentDate.toUtc().toIso8601String(),
+        'p_notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+      },
+    );
+  }
+}
+
+final debtsRepositoryProvider = Provider<DebtsRepository>((ref) {
+  return DebtsRepository(
+    ref.watch(supabaseClientProvider),
+    ref.watch(syncEngineProvider),
+  );
+});
+
+final debtsListProvider = FutureProvider<List<DebtRecord>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return [];
+  return ref.watch(debtsRepositoryProvider).fetchDebts();
+});

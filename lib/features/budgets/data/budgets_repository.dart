@@ -1,0 +1,120 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/config/supabase_client.dart';
+import '../../../domain/financial_engine/money.dart';
+import '../../auth/data/auth_repository.dart';
+import '../../dashboard/data/dashboard_repository.dart';
+import '../../settings/presentation/preferences_controller.dart';
+
+class BudgetProgressItem {
+  const BudgetProgressItem({
+    required this.budgetId,
+    required this.name,
+    required this.currencyCode,
+    required this.budgetAmount,
+    required this.spentAmount,
+    required this.remainingAmount,
+    required this.usagePct,
+    required this.alertThresholdPct,
+    required this.isOverBudget,
+    required this.isNearLimit,
+    this.categoryId,
+    this.categoryName,
+    this.categoryNameAr,
+  });
+
+  final String budgetId;
+  final String? categoryId;
+  final String? categoryName;
+  final String? categoryNameAr;
+  final String name;
+  final String currencyCode;
+  final Money budgetAmount;
+  final Money spentAmount;
+  final Money remainingAmount;
+  final double usagePct;
+  final double alertThresholdPct;
+  final bool isOverBudget;
+  final bool isNearLimit;
+
+  factory BudgetProgressItem.fromMap(Map<String, dynamic> map) {
+    final cur = (map['currency_code'] as String?) ?? 'EGP';
+    return BudgetProgressItem(
+      budgetId: map['budget_id'] as String,
+      categoryId: map['category_id'] as String?,
+      categoryName: map['category_name'] as String?,
+      categoryNameAr: map['category_name_ar'] as String?,
+      name: map['name'] as String,
+      currencyCode: cur,
+      budgetAmount: Money.fromDynamic(map['budget_amount'], currencyCode: cur),
+      spentAmount: Money.fromDynamic(map['spent_amount'], currencyCode: cur),
+      remainingAmount: Money.fromDynamic(map['remaining_amount'], currencyCode: cur),
+      usagePct: (num.tryParse('${map['usage_pct']}') ?? 0).toDouble(),
+      alertThresholdPct: (num.tryParse('${map['alert_threshold_pct']}') ?? 80).toDouble(),
+      isOverBudget: (map['is_over_budget'] as bool?) ?? false,
+      isNearLimit: (map['is_near_limit'] as bool?) ?? false,
+    );
+  }
+}
+
+class BudgetsRepository {
+  BudgetsRepository(this._client);
+  final SupabaseClient _client;
+
+  Future<List<BudgetProgressItem>> fetchBudgetProgress({
+    required int year,
+    required int month,
+    required String currencyCode,
+  }) async {
+    final res = await _client.rpc('get_budget_progress', params: {
+      'p_year': year,
+      'p_month': month,
+      'p_currency': currencyCode,
+    });
+    return (res as List)
+        .cast<Map<String, dynamic>>()
+        .map(BudgetProgressItem.fromMap)
+        .toList();
+  }
+
+  Future<void> upsertBudget({
+    required String userId,
+    required String name,
+    required Money amount,
+    required int year,
+    required int month,
+    String? categoryId,
+    double alertThresholdPct = 80,
+  }) async {
+    await _client.from('budgets').insert({
+      'user_id': userId,
+      'category_id': categoryId,
+      'name': name.trim(),
+      'amount': amount.toDbString(),
+      'currency_code': amount.currencyCode,
+      'period_year': year,
+      'period_month': month,
+      'alert_threshold_pct': alertThresholdPct,
+    });
+  }
+
+  Future<void> deleteBudget(String budgetId) async {
+    await _client.from('budgets').delete().eq('id', budgetId);
+  }
+}
+
+final budgetsRepositoryProvider = Provider<BudgetsRepository>((ref) {
+  return BudgetsRepository(ref.watch(supabaseClientProvider));
+});
+
+final budgetProgressProvider = FutureProvider<List<BudgetProgressItem>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return [];
+  final period = ref.watch(dashboardPeriodProvider);
+  final currency = ref.watch(preferencesProvider).defaultCurrency;
+  return ref.watch(budgetsRepositoryProvider).fetchBudgetProgress(
+        year: period.year,
+        month: period.month,
+        currencyCode: currency,
+      );
+});

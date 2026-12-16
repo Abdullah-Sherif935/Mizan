@@ -1,0 +1,57 @@
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'core/l10n/app_localizations.dart';
+import 'core/router/app_router.dart';
+import 'core/theme/app_theme.dart';
+import 'features/auth/data/auth_repository.dart';
+import 'features/settings/presentation/preferences_controller.dart';
+import 'features/sync/data/sync_engine.dart';
+
+class MizanApp extends ConsumerStatefulWidget {
+  const MizanApp({super.key});
+
+  @override
+  ConsumerState<MizanApp> createState() => _MizanAppState();
+}
+
+class _MizanAppState extends ConsumerState<MizanApp> {
+  String? _bootstrappedUserId;
+
+  @override
+  Widget build(BuildContext context) {
+    final router = ref.watch(appRouterProvider);
+    final prefs = ref.watch(preferencesProvider);
+
+    // Ensure profile, preferences, system ledgers, and default categories exist after OAuth / login
+    ref.listen<AsyncValue<AuthState>>(authStateStreamProvider, (prev, next) {
+      final user = next.asData?.value.session?.user;
+      if (user != null && _bootstrappedUserId != user.id) {
+        _bootstrappedUserId = user.id;
+        ref.read(authRepositoryProvider).bootstrapUserProfile().then((_) {
+          ref.read(syncControllerProvider.notifier).syncNow();
+        }).catchError((_) {});
+      } else if (user == null) {
+        _bootstrappedUserId = null;
+      }
+    });
+
+    return MaterialApp.router(
+      title: 'Mizan',
+      debugShowCheckedModeBanner: false,
+      themeMode: prefs.themeMode,
+      theme: AppTheme.light(languageCode: prefs.localeCode),
+      darkTheme: AppTheme.dark(languageCode: prefs.localeCode),
+      locale: prefs.locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      routerConfig: router,
+    );
+  }
+}
