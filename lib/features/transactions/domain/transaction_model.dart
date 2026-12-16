@@ -85,6 +85,8 @@ class TransactionRecord {
     this.categoryNameAr,
     this.categoryColorHex,
     this.debtId,
+    this.projectId,
+    this.projectName,
     this.reversedEntryId,
     this.isPendingLocal = false,
   });
@@ -108,6 +110,8 @@ class TransactionRecord {
   final String? categoryNameAr;
   final String? categoryColorHex;
   final String? debtId;
+  final String? projectId;
+  final String? projectName;
   final String? reversedEntryId;
   final bool isPendingLocal;
 
@@ -118,6 +122,7 @@ class TransactionRecord {
     final acc = map['primary_account'] as Map<String, dynamic>?;
     final counterAcc = map['counterparty_account'] as Map<String, dynamic>?;
     final cat = map['categories'] as Map<String, dynamic>?;
+    final proj = map['projects'] as Map<String, dynamic>?;
     return TransactionRecord(
       id: map['id'] as String,
       userId: map['user_id'] as String,
@@ -138,6 +143,8 @@ class TransactionRecord {
       categoryNameAr: cat?['name_ar'] as String?,
       categoryColorHex: cat?['color_hex'] as String?,
       debtId: map['debt_id'] as String?,
+      projectId: map['project_id'] as String?,
+      projectName: proj?['name'] as String?,
       reversedEntryId: map['reversed_entry_id'] as String?,
     );
   }
@@ -159,6 +166,7 @@ class TransactionFilter {
     this.accountId,
     this.entryType,
     this.categoryId,
+    this.projectId,
     this.minAmount,
     this.maxAmount,
     this.searchQuery = '',
@@ -173,6 +181,7 @@ class TransactionFilter {
   final String? accountId;
   final JournalEntryType? entryType;
   final String? categoryId;
+  final String? projectId;
   final String? minAmount;
   final String? maxAmount;
   final String searchQuery;
@@ -203,6 +212,7 @@ class TransactionFilter {
     String? accountId,
     JournalEntryType? entryType,
     String? categoryId,
+    String? projectId,
     String? minAmount,
     String? maxAmount,
     String? searchQuery,
@@ -214,6 +224,7 @@ class TransactionFilter {
     bool clearAccount = false,
     bool clearType = false,
     bool clearCategory = false,
+    bool clearProject = false,
     bool clearAmounts = false,
   }) {
     return TransactionFilter(
@@ -224,6 +235,7 @@ class TransactionFilter {
       accountId: clearAccount ? null : (accountId ?? this.accountId),
       entryType: clearType ? null : (entryType ?? this.entryType),
       categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
+      projectId: clearProject ? null : (projectId ?? this.projectId),
       minAmount: clearAmounts ? null : (minAmount ?? this.minAmount),
       maxAmount: clearAmounts ? null : (maxAmount ?? this.maxAmount),
       searchQuery: searchQuery ?? this.searchQuery,

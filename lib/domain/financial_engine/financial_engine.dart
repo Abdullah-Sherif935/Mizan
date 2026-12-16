@@ -2,6 +2,23 @@ import 'package:decimal/decimal.dart';
 import 'ledger_models.dart';
 import 'money.dart';
 
+/// Specification of a single receiving or paying financial account leg in a multi-account loan/repayment.
+class AccountAllocationSpec {
+  const AccountAllocationSpec({
+    required this.accountId,
+    required this.ledgerAccountId,
+    required this.currencyCode,
+    required this.amount,
+    this.referenceNote,
+  });
+
+  final String accountId;
+  final String ledgerAccountId;
+  final String currencyCode;
+  final Money amount;
+  final String? referenceNote;
+}
+
 /// System ledger account identifiers for a single currency.
 class SystemLedgerIds {
   const SystemLedgerIds({
@@ -458,6 +475,182 @@ class FinancialEngine {
         idempotencyKey: idempotencyKey,
       );
     }
+  }
+
+  /// Multi-Account Loan Receiving:
+  /// Creates ONE atomic balanced journal entry across 1..N receiving accounts:
+  ///   DR Account_1 (alloc_1)
+  ///   DR Account_2 (alloc_2)
+  ///   ...
+  ///   CR Personal Payables (totalAmount)
+  ///
+  /// Guarantees:
+  /// - At least one allocation
+  /// - Every allocation > 0 and matches loan currency
+  /// - SUM(allocations) == totalAmount exactly (using Decimal)
+  /// - Never classified as income; net worth unchanged!
+  BalancedJournalEntry buildMultiAccountLoanEntry({
+    required String entryId,
+    required String debtId,
+    required String lenderName,
+    required Money totalAmount,
+    required List<AccountAllocationSpec> allocations,
+    required SystemLedgerIds systemLedgers,
+    DateTime? loanDate,
+    String? idempotencyKey,
+  }) {
+    if (!totalAmount.isPositive) {
+      throw AccountingException('Total loan amount must be strictly positive.');
+    }
+    if (allocations.isEmpty) {
+      throw AccountingException('At least one receiving account allocation is required.');
+    }
+
+    var allocatedSum = Money.zero(currencyCode: totalAmount.currencyCode);
+    final lines = <LedgerLine>[];
+
+    for (final alloc in allocations) {
+      if (alloc.currencyCode != totalAmount.currencyCode ||
+          alloc.amount.currencyCode != totalAmount.currencyCode) {
+        throw CurrencyMismatchException(totalAmount.currencyCode, alloc.currencyCode);
+      }
+      if (!alloc.amount.isPositive) {
+        throw AccountingException('Each allocation amount must be strictly positive.');
+      }
+      allocatedSum = allocatedSum + alloc.amount;
+      lines.add(
+        LedgerLine.debit(
+          ledgerAccountId: alloc.ledgerAccountId,
+          amount: alloc.amount,
+          memo: alloc.referenceNote?.trim().isNotEmpty == true
+              ? alloc.referenceNote!.trim()
+              : 'Loan funds received from $lenderName',
+        ),
+      );
+    }
+
+    if (allocatedSum != totalAmount) {
+      throw AccountingException(
+        'Allocation total ($allocatedSum) must equal total loan amount ($totalAmount) exactly.',
+      );
+    }
+
+    lines.add(
+      LedgerLine.credit(
+        ledgerAccountId: systemLedgers.payablesPersonal,
+        amount: totalAmount,
+        memo: 'Payable created: $lenderName',
+      ),
+    );
+
+    return BalancedJournalEntry(
+      id: entryId,
+      entryType: JournalEntryType.debtBorrowed,
+      entryDate: loanDate ?? DateTime.now().toUtc(),
+      currencyCode: totalAmount.currencyCode,
+      amount: totalAmount,
+      lines: lines,
+      description: 'Loan received from $lenderName',
+      accountId: allocations.first.accountId,
+      debtId: debtId,
+      idempotencyKey: idempotencyKey,
+    );
+  }
+
+  /// Multi-Account Split Debt Repayment / Collection:
+  /// Allows repaying or collecting a debt across 1..N accounts in ONE atomic balanced journal entry.
+  /// Rejects overpayment (sum of allocations > debt.remainingAmount) and currency mismatches.
+  BalancedJournalEntry buildSplitDebtPaymentEntry({
+    required String entryId,
+    required DebtSnapshot debt,
+    required List<AccountAllocationSpec> allocations,
+    required SystemLedgerIds systemLedgers,
+    DateTime? paymentDate,
+    String counterpartyName = '',
+    String? idempotencyKey,
+  }) {
+    if (debt.isSettledOrCancelled) {
+      throw AccountingException('Cannot record payment on a settled or cancelled debt.');
+    }
+    if (allocations.isEmpty) {
+      throw AccountingException('At least one payment account allocation is required.');
+    }
+
+    var totalPayment = Money.zero(currencyCode: debt.currencyCode);
+    for (final alloc in allocations) {
+      if (alloc.currencyCode != debt.currencyCode ||
+          alloc.amount.currencyCode != debt.currencyCode) {
+        throw CurrencyMismatchException(debt.currencyCode, alloc.currencyCode);
+      }
+      if (!alloc.amount.isPositive) {
+        throw AccountingException('Each payment allocation amount must be strictly positive.');
+      }
+      totalPayment = totalPayment + alloc.amount;
+    }
+
+    if (totalPayment > debt.remainingAmount) {
+      throw AccountingException(
+        'Payment total ($totalPayment) exceeds remaining debt balance (${debt.remainingAmount}).',
+      );
+    }
+
+    final lines = <LedgerLine>[];
+    if (debt.direction == DebtDirection.iOwe) {
+      lines.add(
+        LedgerLine.debit(
+          ledgerAccountId: systemLedgers.payablesPersonal,
+          amount: totalPayment,
+          memo: 'Debt repaid to $counterpartyName',
+        ),
+      );
+      for (final alloc in allocations) {
+        lines.add(
+          LedgerLine.credit(
+            ledgerAccountId: alloc.ledgerAccountId,
+            amount: alloc.amount,
+            memo: alloc.referenceNote?.trim().isNotEmpty == true
+                ? alloc.referenceNote!.trim()
+                : 'Paid from account',
+          ),
+        );
+      }
+    } else {
+      for (final alloc in allocations) {
+        lines.add(
+          LedgerLine.debit(
+            ledgerAccountId: alloc.ledgerAccountId,
+            amount: alloc.amount,
+            memo: alloc.referenceNote?.trim().isNotEmpty == true
+                ? alloc.referenceNote!.trim()
+                : 'Collected into account',
+          ),
+        );
+      }
+      lines.add(
+        LedgerLine.credit(
+          ledgerAccountId: systemLedgers.receivablesPersonal,
+          amount: totalPayment,
+          memo: 'Receivable reduced',
+        ),
+      );
+    }
+
+    return BalancedJournalEntry(
+      id: entryId,
+      entryType: debt.direction == DebtDirection.iOwe
+          ? JournalEntryType.debtRepayment
+          : JournalEntryType.debtCollection,
+      entryDate: paymentDate ?? DateTime.now().toUtc(),
+      currencyCode: debt.currencyCode,
+      amount: totalPayment,
+      lines: lines,
+      description: debt.direction == DebtDirection.iOwe
+          ? 'Debt repayment to $counterpartyName'
+          : 'Debt collection from $counterpartyName',
+      accountId: allocations.first.accountId,
+      debtId: debt.id,
+      idempotencyKey: idempotencyKey,
+    );
   }
 
   /// Controlled Reversal: produces an equal-and-opposite mirror entry without mutating history.

@@ -161,17 +161,23 @@ class SyncEngine {
         return 'post_adjustment';
       case SyncOpType.createDebt:
         return 'create_debt_entry';
+      case SyncOpType.createMultiAccountLoan:
+        return 'create_multi_account_loan';
       case SyncOpType.recordDebtPayment:
         return 'record_debt_payment';
+      case SyncOpType.recordSplitDebtPayment:
+        return 'record_split_debt_payment';
     }
   }
 
   bool _isConflictError(String message, String? code) {
     final lower = message.toLowerCase();
     return lower.contains('exceeds remaining') ||
+        lower.contains('does not match loan total') ||
         lower.contains('currency mismatch') ||
         lower.contains('not found') ||
         lower.contains('archived account') ||
+        lower.contains('archived project') ||
         lower.contains('immutable') ||
         lower.contains('already been reversed') ||
         lower.contains('cannot record payment') ||

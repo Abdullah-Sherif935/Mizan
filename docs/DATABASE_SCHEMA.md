@@ -21,6 +21,8 @@ All tables live in the `public` schema of the connected Supabase project (`wfnpq
 | `attachments` | Private receipt metadata (`<= 10 MB`) | Composite FK `(journal_entry_id, user_id)`, references `mizan-attachments` bucket |
 | `audit_logs` | Immutable append-only audit trail (`jsonb` payload) | Indexed by `(user_id, created_at desc)`, no UPDATE/DELETE RLS policies |
 | `exchange_rates` | Explicit user-defined conversion rates for multi-currency support | Unique `(user_id, base_currency, quote_currency, effective_date)`, `rate > 0` |
+| `debt_allocations` | Per-account receipt/repayment/collection legs for multi-account loans & split payments | Composite FKs to `debts`, `journal_entries`, `accounts`; `amount > 0`; append-only RLS |
+| `projects` | Cost-tracking dimension ONLY (Active / Completed / Archived, optional budget; holds no funds) | Unique `(id, user_id)`; linked optionally to `journal_entries.project_id` with check constraint `project_id IS NULL OR entry_type IN ('expense', 'reversal')` |
 
 ## Views & Storage
 
@@ -35,3 +37,6 @@ All tables live in the `public` schema of the connected Supabase project (`wfnpq
 4. `0004_mizan_debt_recurring_dashboard_rpcs` — `create_debt_entry`, `record_debt_payment`, `reverse_journal_entry`, `process_due_recurring_transactions`, `get_dashboard_summary`.
 5. `0005_mizan_analytics_rpcs` — `get_budget_progress`, `get_spending_by_category`, `get_monthly_cashflow_series`.
 6. `0006_mizan_fk_covering_indexes` — 21 composite foreign-key covering indexes resolving all Postgres FK performance lints.
+7. `0007_mizan_preprod_integrity_hardening` — Immutability guards (`accounts`, `journal_entries`, `debts`), archived-account guards, and initial debt reversal reconciliation.
+8. `0008_mizan_edit_journal_entry_rpc` — Atomic double-entry `edit_journal_entry` RPC + `attachments_update_own` policy.
+9. `0009_mizan_multi_account_loans_and_projects` — `debt_allocations`, `projects`, `journal_entries.project_id` (expense-only check constraint), `create_multi_account_loan`, `record_split_debt_payment`, `get_projects_summary`, `get_project_cost_report`, and optional `p_project_id` on `post_expense` / `edit_journal_entry`.

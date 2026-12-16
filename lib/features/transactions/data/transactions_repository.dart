@@ -18,10 +18,11 @@ class TransactionsRepository {
 
   static const String _selectCols = '''
     id, user_id, entry_type, status, entry_date, currency_code, amount, fee_amount,
-    description, notes, account_id, counterparty_account_id, category_id, debt_id, reversed_entry_id,
+    description, notes, account_id, counterparty_account_id, category_id, debt_id, project_id, reversed_entry_id,
     primary_account:accounts!journal_entries_account_owner_fk(name),
     counterparty_account:accounts!journal_entries_counterparty_owner_fk(name),
-    categories!journal_entries_category_owner_fk(name, name_ar, color_hex)
+    categories!journal_entries_category_owner_fk(name, name_ar, color_hex),
+    projects!journal_entries_project_owner_fk(name)
   ''';
 
   /// Paginated, database-filtered transaction query (never loads entire history into memory).
@@ -54,6 +55,9 @@ class TransactionsRepository {
     }
     if (filter.categoryId != null) {
       query = query.eq('category_id', filter.categoryId!);
+    }
+    if (filter.projectId != null) {
+      query = query.eq('project_id', filter.projectId!);
     }
     if (filter.minAmount != null && filter.minAmount!.trim().isNotEmpty) {
       query = query.gte('amount', filter.minAmount!.trim());
@@ -171,12 +175,13 @@ class TransactionsRepository {
     );
   }
 
-  /// Offline-first Expense posting.
+  /// Offline-first Expense posting (with optional project cost-tracking tag).
   Future<SyncOperation> postExpense({
     required String userId,
     required String accountId,
     required Money amount,
     String? categoryId,
+    String? projectId,
     required DateTime entryDate,
     String description = '',
     String? notes,
@@ -191,6 +196,7 @@ class TransactionsRepository {
         'p_entry_date': entryDate.toUtc().toIso8601String(),
         'p_description': description.trim(),
         'p_notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+        'p_project_id': projectId,
       },
     );
   }
@@ -252,6 +258,7 @@ class TransactionsRepository {
     String? counterpartyAccountId,
     Money? feeAmount,
     String? categoryId,
+    String? projectId,
     AdjustmentDirection adjustmentDirection = AdjustmentDirection.increase,
     required DateTime entryDate,
     String description = '',
@@ -269,6 +276,7 @@ class TransactionsRepository {
       'p_entry_date': entryDate.toUtc().toIso8601String(),
       'p_description': description.trim(),
       'p_notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+      'p_project_id': entryType == JournalEntryType.expense ? projectId : null,
     });
     return res.toString();
   }

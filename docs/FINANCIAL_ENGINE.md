@@ -27,10 +27,18 @@ All financial arithmetic in Mizan is centralized in:
 | **Adjustment (+X)** | Account (`X`) | Adjustment Equity (`X`) | None | `+X` |
 | **Adjustment (-X)** | Adjustment Equity (`X`) | Account (`X`) | None | `-X` |
 | **Debt Lent (Owed to Me)** | Personal Receivables (`X`) | Source Account or Equity (`X`) | None (never an expense) | `0` (if from account) |
-| **Debt Borrowed (I Owe)** | Dest Account or Equity (`X`) | Personal Payables (`X`) | None (never income) | `0` (if into account) |
-| **Debt Repayment (I Owe)** | Personal Payables (`P`) | Source Account (`P`) | None (never an expense) | `0` |
-| **Debt Collection (Owed to Me)** | Dest Account (`P`) | Personal Receivables (`P`) | None (never income) | `0` |
+| **Debt Borrowed (I Owe — Single)** | Dest Account or Equity (`X`) | Personal Payables (`X`) | None (never income) | `0` (if into account) |
+| **Multi-Account Loan Received (`N` accounts)** | Account_1 (`A_1`), ..., Account_N (`A_N`) where $\sum A_i = X$ | Personal Payables (`X`) | None (never income) | `0` |
+| **Debt Repayment (Single or Split)** | Personal Payables (`P`) | Source Account(s) ($\sum P_i = P$) | None (never an expense) | `0` |
+| **Debt Collection (Single or Split)** | Dest Account(s) ($\sum P_i = P$) | Personal Receivables (`P`) | None (never income) | `0` |
+| **Project Expense** | General Expense (`X`) | Source Account (`X`) | Expense `+X` (tagged `project_id`) | `-X` |
 | **Reversal** | Exact mirror of original Credits | Exact mirror of original Debits | Original excluded (`status='reversed'`) | Cancels original |
+
+## Accounting Separation: Loans vs. Accounts vs. Projects
+
+- **Loan (`debts` + `debt_allocations`)**: Source of financing and personal liability (`Personal Payables`). Receiving a loan across multiple accounts creates **one** debt record and **one** balanced journal entry (`DR Account_1 .. Account_N / CR Personal Payables`).
+- **Financial Account (`accounts`)**: Actual location of available cash/bank/wallet funds.
+- **Project (`projects`)**: Pure cost-tracking dimension. A project holds no money, generates no balance or transfer, and is strictly restricted to `expense` journal entries via PostgreSQL check constraint `journal_entries_project_expense_only`. Loan proceeds and loan repayments can never be classified as project expenses, and project expenses never alter loan balances.
 
 ## Net Worth & Cash Flow Formulas (Single Currency)
 

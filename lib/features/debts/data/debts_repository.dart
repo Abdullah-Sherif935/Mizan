@@ -81,6 +81,64 @@ class DebtRecord {
   }
 }
 
+class DebtAllocationInput {
+  const DebtAllocationInput({
+    required this.accountId,
+    required this.amount,
+    this.note,
+  });
+
+  final String accountId;
+  final Money amount;
+  final String? note;
+
+  Map<String, dynamic> toRpcMap() => {
+        'account_id': accountId,
+        'amount': amount.toDbString(),
+        if (note != null && note!.trim().isNotEmpty) 'note': note!.trim(),
+      };
+}
+
+class DebtAllocationRecord {
+  const DebtAllocationRecord({
+    required this.id,
+    required this.debtId,
+    required this.accountId,
+    required this.allocationType,
+    required this.amount,
+    required this.currencyCode,
+    required this.createdAt,
+    this.accountName,
+    this.referenceNote,
+  });
+
+  final String id;
+  final String debtId;
+  final String accountId;
+  final String? accountName;
+  final String allocationType;
+  final Money amount;
+  final String currencyCode;
+  final String? referenceNote;
+  final DateTime createdAt;
+
+  factory DebtAllocationRecord.fromMap(Map<String, dynamic> map) {
+    final cur = (map['currency_code'] as String?) ?? 'EGP';
+    final acc = map['accounts'] as Map<String, dynamic>?;
+    return DebtAllocationRecord(
+      id: map['id'] as String,
+      debtId: map['debt_id'] as String,
+      accountId: map['account_id'] as String,
+      accountName: acc?['name'] as String?,
+      allocationType: map['allocation_type'] as String,
+      amount: Money.fromDynamic(map['amount'], currencyCode: cur),
+      currencyCode: cur,
+      referenceNote: map['reference_note'] as String?,
+      createdAt: DateTime.parse(map['created_at'] as String),
+    );
+  }
+}
+
 class DebtPaymentRecord {
   const DebtPaymentRecord({
     required this.id,
@@ -145,6 +203,63 @@ class DebtsRepository {
         .cast<Map<String, dynamic>>()
         .map((m) => DebtPaymentRecord.fromMap(m, currencyCode))
         .toList();
+  }
+
+  Future<List<DebtAllocationRecord>> fetchAllocations(String debtId) async {
+    final rows = await _client
+        .from('debt_allocations')
+        .select('id, debt_id, account_id, allocation_type, amount, currency_code, reference_note, created_at, accounts(name)')
+        .eq('debt_id', debtId)
+        .order('created_at', ascending: true);
+    return (rows as List)
+        .cast<Map<String, dynamic>>()
+        .map(DebtAllocationRecord.fromMap)
+        .toList();
+  }
+
+  /// Atomic multi-account loan receipt (1 debt, 1 journal entry, N account debit legs + 1 Payables credit leg).
+  Future<SyncOperation> createMultiAccountLoan({
+    required String userId,
+    required String lenderName,
+    required Money totalAmount,
+    required List<DebtAllocationInput> allocations,
+    required DateTime loanDate,
+    DateTime? dueDate,
+    String? description,
+  }) {
+    return _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.createMultiAccountLoan,
+      rpcParams: {
+        'p_lender_name': lenderName.trim(),
+        'p_total_amount': totalAmount.toDbString(),
+        'p_currency_code': totalAmount.currencyCode,
+        'p_allocations': allocations.map((a) => a.toRpcMap()).toList(),
+        'p_loan_date': loanDate.toUtc().toIso8601String(),
+        'p_due_date': dueDate?.toIso8601String().split('T').first,
+        'p_description': description?.trim().isEmpty == true ? null : description?.trim(),
+      },
+    );
+  }
+
+  /// Atomic multi-account split repayment or collection against an existing debt.
+  Future<SyncOperation> recordSplitPayment({
+    required String userId,
+    required String debtId,
+    required List<DebtAllocationInput> allocations,
+    required DateTime paymentDate,
+    String? notes,
+  }) {
+    return _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.recordSplitDebtPayment,
+      rpcParams: {
+        'p_debt_id': debtId,
+        'p_allocations': allocations.map((a) => a.toRpcMap()).toList(),
+        'p_payment_date': paymentDate.toUtc().toIso8601String(),
+        'p_notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+      },
+    );
   }
 
   Future<SyncOperation> createDebt({

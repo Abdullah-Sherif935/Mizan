@@ -55,3 +55,5 @@ Its core differentiator is an **Account-Based Financial Management System** powe
 - [Security Audit Report](docs/SECURITY_AUDIT_REPORT.md)
 - [Performance Report](docs/PERFORMANCE_REPORT.md)
 - [Production Release Checklist](docs/PRODUCTION_RELEASE_CHECKLIST.md)
+- [Multi-Account Loan Allocation Report](docs/LOAN_ALLOCATION_IMPLEMENTATION_REPORT.md)
+- [Project Cost Tracking Report](docs/PROJECT_COST_TRACKING_REPORT.md)

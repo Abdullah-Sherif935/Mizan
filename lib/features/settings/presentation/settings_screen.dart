@@ -199,6 +199,13 @@ class SettingsScreen extends ConsumerWidget {
             child: Column(
               children: [
                 ListTile(
+                  leading: const Icon(Icons.architecture_outlined),
+                  title: Text(l10n.t('projects_title')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/projects'),
+                ),
+                const Divider(height: 1),
+                ListTile(
                   leading: const Icon(Icons.category_outlined),
                   title: Text(l10n.t('categories')),
                   trailing: const Icon(Icons.chevron_right),

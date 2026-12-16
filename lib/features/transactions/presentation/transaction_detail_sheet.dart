@@ -113,6 +113,13 @@ class _TransactionDetailSheetState extends ConsumerState<TransactionDetailSheet>
             Row(
               children: [
                 Chip(label: Text(txn.entryType.dbValue.toUpperCase())),
+                if (txn.projectName != null) ...[
+                  const SizedBox(width: 8),
+                  Chip(
+                    avatar: const Icon(Icons.architecture_outlined, size: 16),
+                    label: Text(txn.projectName!),
+                  ),
+                ],
                 const SizedBox(width: 8),
                 if (txn.isReversed)
                   Chip(

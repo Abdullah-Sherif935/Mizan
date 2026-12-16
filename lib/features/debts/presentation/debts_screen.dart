@@ -10,6 +10,7 @@ import '../../settings/presentation/preferences_controller.dart';
 import '../data/debts_repository.dart';
 import 'debt_form_sheet.dart';
 import 'debt_payment_sheet.dart';
+import 'receive_loan_sheet.dart';
 
 class DebtsScreen extends ConsumerStatefulWidget {
   const DebtsScreen({super.key});
@@ -50,10 +51,25 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> with SingleTickerProv
       );
     }
 
+    void openReceiveLoan() {
+      showModalBottomSheet<void>(
+        context: context,
+        useRootNavigator: true,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => const ReceiveLoanSheet(),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.t('debts_title')),
         actions: [
+          TextButton.icon(
+            onPressed: openReceiveLoan,
+            icon: const Icon(Icons.call_split_rounded, size: 18),
+            label: Text(l10n.t('receive_loan')),
+          ),
           IconButton(
             tooltip: l10n.t('add_debt'),
             onPressed: openCreate,
@@ -187,6 +203,7 @@ class _DebtList extends ConsumerWidget {
               onTap: () {
                 showModalBottomSheet<void>(
                   context: context,
+                  useRootNavigator: true,
                   isScrollControlled: true,
                   useSafeArea: true,
                   builder: (_) => DebtPaymentSheet(debt: d),

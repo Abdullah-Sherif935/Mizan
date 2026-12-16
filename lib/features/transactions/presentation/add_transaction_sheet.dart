@@ -12,6 +12,7 @@ import '../../accounts/data/accounts_repository.dart';
 import '../../accounts/domain/account_model.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../categories/data/categories_repository.dart';
+import '../../projects/data/projects_repository.dart';
 import '../../sync/domain/sync_operation.dart';
 import '../data/transactions_repository.dart';
 import '../domain/transaction_model.dart';
@@ -20,10 +21,12 @@ class AddTransactionSheet extends ConsumerStatefulWidget {
   const AddTransactionSheet({
     super.key,
     this.preselectedAccountId,
+    this.preselectedProjectId,
     this.existing,
   });
 
   final String? preselectedAccountId;
+  final String? preselectedProjectId;
   final TransactionRecord? existing;
 
   @override
@@ -42,6 +45,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
   String? _accountId;
   String? _destAccountId;
   String? _categoryId;
+  String? _projectId;
   AdjustmentDirection _adjDirection = AdjustmentDirection.increase;
   DateTime _entryDate = DateTime.now();
 
@@ -86,9 +90,11 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
       _accountId = ex.accountId;
       _destAccountId = ex.counterpartyAccountId;
       _categoryId = ex.categoryId;
+      _projectId = ex.projectId;
       _entryDate = ex.entryDate.toLocal();
     } else {
       _accountId = widget.preselectedAccountId;
+      _projectId = widget.preselectedProjectId;
     }
   }
 
@@ -183,6 +189,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
               (targetType == JournalEntryType.expense || targetType == JournalEntryType.income)
                   ? _categoryId
                   : null,
+          projectId: targetType == JournalEntryType.expense ? _projectId : null,
           adjustmentDirection: _adjDirection,
           entryDate: _entryDate,
           description: _descCtrl.text,
@@ -213,6 +220,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
             accountId: acc.id,
             amount: amount,
             categoryId: _categoryId,
+            projectId: _projectId,
             entryDate: _entryDate,
             description: _descCtrl.text,
             notes: _notesCtrl.text,
@@ -309,6 +317,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
     final l10n = AppLocalizations.of(context);
     final accountsAsync = ref.watch(activeAccountsProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
+    final activeProjectsAsync = ref.watch(activeProjectsProvider);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return Padding(
@@ -337,6 +346,12 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
           final filteredCats = _tabCtrl.index == 1
               ? categories.where((c) => c.type == CategoryType.income).toList()
               : categories.where((c) => c.type == CategoryType.expense).toList();
+          final eligibleProjects = (activeProjectsAsync.asData?.value ?? [])
+              .where((p) => p.currencyCode == activeAcc.currencyCode)
+              .toList();
+          if (_projectId != null && !eligibleProjects.any((p) => p.id == _projectId)) {
+            _projectId = null;
+          }
 
           return SingleChildScrollView(
             child: Form(
@@ -445,6 +460,23 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
                               ))
                           .toList(),
                       onChanged: (v) => setState(() => _categoryId = v),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_tabCtrl.index == 0 && eligibleProjects.isNotEmpty) ...[
+                    DropdownButtonFormField<String?>(
+                      initialValue: _projectId,
+                      decoration: InputDecoration(
+                        labelText: l10n.t('project_optional'),
+                        prefixIcon: const Icon(Icons.architecture_outlined),
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(value: null, child: Text('None')),
+                        ...eligibleProjects.map(
+                          (p) => DropdownMenuItem(value: p.id, child: Text(p.name)),
+                        ),
+                      ],
+                      onChanged: (v) => setState(() => _projectId = v),
                     ),
                     const SizedBox(height: 12),
                   ],

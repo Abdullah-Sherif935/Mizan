@@ -8,6 +8,7 @@ import '../../features/accounts/domain/account_model.dart';
 import '../../features/budgets/data/budgets_repository.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
 import '../../features/debts/data/debts_repository.dart';
+import '../../features/projects/data/projects_repository.dart';
 import '../../features/recurring/data/recurring_repository.dart';
 import '../../features/savings_goals/data/savings_goals_repository.dart';
 import '../../features/settings/presentation/preferences_controller.dart';
@@ -31,6 +32,8 @@ void invalidateFinancialProviders(WidgetRef ref) {
   ref.invalidate(spendingByCategoryProvider);
   ref.invalidate(monthlyCashflowSeriesProvider);
   ref.invalidate(debtsListProvider);
+  ref.invalidate(projectsListProvider);
+  ref.invalidate(activeProjectsProvider);
   ref.invalidate(budgetProgressProvider);
   ref.invalidate(recurringRulesProvider);
   ref.invalidate(savingsGoalsProvider);

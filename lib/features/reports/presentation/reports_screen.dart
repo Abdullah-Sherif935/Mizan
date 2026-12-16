@@ -8,6 +8,7 @@ import '../../../shared/widgets/common_widgets.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../budgets/data/budgets_repository.dart';
 import '../../dashboard/data/dashboard_repository.dart';
+import '../../projects/data/projects_repository.dart';
 import '../../savings_goals/data/savings_goals_repository.dart';
 import '../../transactions/data/transactions_repository.dart';
 import '../../transactions/domain/transaction_model.dart';
@@ -24,6 +25,7 @@ class ReportsScreen extends ConsumerWidget {
     final spendingAsync = ref.watch(spendingByCategoryProvider);
     final budgetsAsync = ref.watch(budgetProgressProvider);
     final goalsAsync = ref.watch(savingsGoalsProvider);
+    final projectsAsync = ref.watch(projectsListProvider);
     final theme = Theme.of(context);
 
     final periodLabel = period.mode == DashboardPeriodMode.monthly
@@ -84,6 +86,13 @@ class ReportsScreen extends ConsumerWidget {
               builder: (context, constraints) {
                 final cols = constraints.maxWidth >= 680 ? 4 : 2;
                 final items = [
+                  (
+                    icon: Icons.architecture_outlined,
+                    color: const Color(0xFF0369A1),
+                    title: l10n.t('projects'),
+                    subtitle: '${projectsAsync.asData?.value.length ?? 0} project(s)',
+                    route: '/projects',
+                  ),
                   (
                     icon: Icons.pie_chart_outline_rounded,
                     color: AppColors.primary,

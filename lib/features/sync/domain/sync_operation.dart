@@ -24,7 +24,9 @@ enum SyncOpType {
   postTransfer('post_transfer'),
   postAdjustment('post_adjustment'),
   createDebt('create_debt'),
-  recordDebtPayment('record_debt_payment');
+  createMultiAccountLoan('create_multi_account_loan'),
+  recordDebtPayment('record_debt_payment'),
+  recordSplitDebtPayment('record_split_debt_payment');
 
   const SyncOpType(this.rpcName);
   final String rpcName;

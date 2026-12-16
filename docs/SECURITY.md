@@ -2,9 +2,10 @@
 
 ## Key Security Controls Implemented
 
-1. **Row Level Security (RLS) on 100% of Tables (15/15)**:
-   - Every user-owned table in `public` has RLS enabled (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`).
+1. **Row Level Security (RLS) on 100% of Tables (17/17)**:
+   - Every user-owned table in `public` (including `debt_allocations` and `projects`) has RLS enabled (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`).
    - All policies target `TO authenticated` explicitly (never deprecated `auth.role()`) and wrap `(select auth.uid())` for cached single-evaluation performance.
+   - Cross-user isolation explicitly verified for `projects`, `debt_allocations`, `get_project_cost_report`, and cross-user `account_id` attempts inside `create_multi_account_loan`.
    - All `UPDATE` policies enforce both `USING` and `WITH CHECK` to prevent ownership reassignment (BOLA/IDOR).
    - `v_account_balances` uses `WITH (security_invoker = true)` so Postgres applies caller RLS to underlying tables.
 2. **Composite Ownership Foreign Keys**:
