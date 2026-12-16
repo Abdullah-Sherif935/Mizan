@@ -277,7 +277,15 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                       if (v != null) setSheetState(() => draft = draft.copyWith(sortOrder: v));
                     },
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.t('show_cancelled_audit')),
+                    value: draft.includeReversed,
+                    onChanged: (v) =>
+                        setSheetState(() => draft = draft.copyWith(includeReversed: v)),
+                  ),
+                  const SizedBox(height: 14),
                   FilledButton(
                     onPressed: () {
                       setState(() {

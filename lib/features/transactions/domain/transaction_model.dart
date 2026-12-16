@@ -163,6 +163,7 @@ class TransactionFilter {
     this.maxAmount,
     this.searchQuery = '',
     this.sortOrder = TransactionSortOrder.dateDesc,
+    this.includeReversed = false,
   });
 
   final int? year;
@@ -176,6 +177,7 @@ class TransactionFilter {
   final String? maxAmount;
   final String searchQuery;
   final TransactionSortOrder sortOrder;
+  final bool includeReversed;
 
   DateTime? get effectiveStart {
     if (startDate != null) return DateTime.utc(startDate!.year, startDate!.month, startDate!.day);
@@ -205,6 +207,7 @@ class TransactionFilter {
     String? maxAmount,
     String? searchQuery,
     TransactionSortOrder? sortOrder,
+    bool? includeReversed,
     bool clearYear = false,
     bool clearMonth = false,
     bool clearRange = false,
@@ -225,6 +228,7 @@ class TransactionFilter {
       maxAmount: clearAmounts ? null : (maxAmount ?? this.maxAmount),
       searchQuery: searchQuery ?? this.searchQuery,
       sortOrder: sortOrder ?? this.sortOrder,
+      includeReversed: includeReversed ?? this.includeReversed,
     );
   }
 }

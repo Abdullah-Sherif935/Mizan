@@ -17,9 +17,14 @@ import '../data/transactions_repository.dart';
 import '../domain/transaction_model.dart';
 
 class AddTransactionSheet extends ConsumerStatefulWidget {
-  const AddTransactionSheet({super.key, this.preselectedAccountId});
+  const AddTransactionSheet({
+    super.key,
+    this.preselectedAccountId,
+    this.existing,
+  });
 
   final String? preselectedAccountId;
+  final TransactionRecord? existing;
 
   @override
   ConsumerState<AddTransactionSheet> createState() => _AddTransactionSheetState();
@@ -47,19 +52,44 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
   bool _saving = false;
   String? _error;
 
+  bool get _isEditing => widget.existing != null;
+
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 4, vsync: this);
+    final ex = widget.existing;
+    final initialTab = switch (ex?.entryType) {
+      JournalEntryType.income => 1,
+      JournalEntryType.transfer => 2,
+      JournalEntryType.adjustment => 3,
+      _ => 0,
+    };
+    _tabCtrl = TabController(length: 4, initialIndex: initialTab, vsync: this);
     _tabCtrl.addListener(() {
       if (!_tabCtrl.indexIsChanging) {
         setState(() {
-          _categoryId = null;
+          if (ex == null || _tabCtrl.index != initialTab) {
+            _categoryId = null;
+          }
           _error = null;
         });
       }
     });
-    _accountId = widget.preselectedAccountId;
+
+    if (ex != null) {
+      _amountCtrl.text = ex.amount.amount.toStringAsFixed(2);
+      if (ex.feeAmount.isPositive) {
+        _feeCtrl.text = ex.feeAmount.amount.toStringAsFixed(2);
+      }
+      _descCtrl.text = ex.description;
+      _notesCtrl.text = ex.notes ?? '';
+      _accountId = ex.accountId;
+      _destAccountId = ex.counterpartyAccountId;
+      _categoryId = ex.categoryId;
+      _entryDate = ex.entryDate.toLocal();
+    } else {
+      _accountId = widget.preselectedAccountId;
+    }
   }
 
   @override
@@ -118,6 +148,62 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
 
     try {
       final repo = ref.read(transactionsRepositoryProvider);
+
+      if (_isEditing) {
+        final targetType = switch (_tabCtrl.index) {
+          1 => JournalEntryType.income,
+          2 => JournalEntryType.transfer,
+          3 => JournalEntryType.adjustment,
+          _ => JournalEntryType.expense,
+        };
+        Money fee = Money.zero(currencyCode: acc.currencyCode);
+        if (targetType == JournalEntryType.transfer) {
+          if (_destAccountId == null || _destAccountId == acc.id) {
+            throw Exception('Select a distinct destination account.');
+          }
+          final dst = accounts.firstWhere((a) => a.id == _destAccountId);
+          if (dst.currencyCode != acc.currencyCode) {
+            throw Exception(
+              'Currency mismatch (${acc.currencyCode} -> ${dst.currencyCode}).',
+            );
+          }
+          if (_feeCtrl.text.trim().isNotEmpty) {
+            fee = Money.parse(_feeCtrl.text, currencyCode: acc.currencyCode);
+          }
+        }
+
+        final newEntryId = await repo.editTransaction(
+          entryId: widget.existing!.id,
+          entryType: targetType,
+          accountId: acc.id,
+          amount: amount,
+          counterpartyAccountId: targetType == JournalEntryType.transfer ? _destAccountId : null,
+          feeAmount: fee,
+          categoryId:
+              (targetType == JournalEntryType.expense || targetType == JournalEntryType.income)
+                  ? _categoryId
+                  : null,
+          adjustmentDirection: _adjDirection,
+          entryDate: _entryDate,
+          description: _descCtrl.text,
+          notes: _notesCtrl.text,
+        );
+
+        if (_attachmentBytes != null && _attachmentName != null && _attachmentMime != null) {
+          await repo.uploadAttachment(
+            userId: user.id,
+            journalEntryId: newEntryId,
+            fileName: _attachmentName!,
+            mimeType: _attachmentMime!,
+            bytes: _attachmentBytes!,
+          );
+        }
+
+        invalidateFinancialProviders(ref);
+        if (mounted) Navigator.of(context).pop(true);
+        return;
+      }
+
       late final SyncOperation op;
 
       switch (_tabCtrl.index) {
@@ -263,7 +349,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        l10n.t('add_transaction'),
+                        _isEditing ? l10n.t('edit_transaction') : l10n.t('add_transaction'),
                         style: Theme.of(context)
                             .textTheme
                             .titleLarge

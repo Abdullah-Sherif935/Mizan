@@ -11,6 +11,7 @@ All 7 migrations below have been applied directly to the connected Mizan Supabas
 | `20261216092620` | `0005_mizan_analytics_rpcs` | `get_budget_progress`, `get_spending_by_category`, `get_monthly_cashflow_series` |
 | `20261216092654` | `0006_mizan_fk_covering_indexes` | 21 composite foreign-key covering indexes |
 | `202612161107...` | `0007_mizan_preprod_integrity_hardening` | Immutability `BEFORE UPDATE` triggers on `accounts`, `journal_entries`, `debts`; archived-account posting guards; initial debt reversal reconciliation & active-payment block |
+| `202612161131...` | `0008_mizan_edit_journal_entry_rpc` | Atomic `edit_journal_entry` RPC (reverses original + posts replacement + preserves attachments) and `attachments_update_own` RLS policy |
 
 To pull the full declarative DDL snapshot with Supabase CLI on any workstation:
 ```bash

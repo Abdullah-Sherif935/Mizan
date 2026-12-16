@@ -7,6 +7,7 @@ import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../data/transactions_repository.dart';
 import '../domain/transaction_model.dart';
+import 'add_transaction_sheet.dart';
 
 final _entryLinesProvider = FutureProvider.family<List<JournalLineRecord>, String>((ref, id) async {
   return ref.watch(transactionsRepositoryProvider).fetchJournalLines(id);
@@ -28,13 +29,13 @@ class TransactionDetailSheet extends ConsumerStatefulWidget {
 class _TransactionDetailSheetState extends ConsumerState<TransactionDetailSheet> {
   bool _reversing = false;
 
-  Future<void> _handleReverse() async {
+  Future<void> _handleDelete() async {
     final l10n = AppLocalizations.of(context);
     final ok = await showMizanConfirmDialog(
       context,
-      title: l10n.t('reverse_transaction'),
-      message: l10n.t('reverse_confirm'),
-      confirmLabel: l10n.t('reverse_transaction'),
+      title: l10n.t('delete_transaction'),
+      message: l10n.t('delete_transaction_confirm'),
+      confirmLabel: l10n.t('delete'),
       isDestructive: true,
     );
     if (!ok) return;
@@ -43,7 +44,7 @@ class _TransactionDetailSheetState extends ConsumerState<TransactionDetailSheet>
     try {
       await ref.read(transactionsRepositoryProvider).reverseEntry(
             entryId: widget.transaction.id,
-            reason: 'User initiated reversal',
+            reason: 'Deleted/cancelled by user',
           );
       invalidateFinancialProviders(ref);
       if (mounted) Navigator.of(context).pop(true);
@@ -56,6 +57,19 @@ class _TransactionDetailSheetState extends ConsumerState<TransactionDetailSheet>
     }
   }
 
+  Future<void> _handleEdit() async {
+    final edited = await showModalBottomSheet<bool>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => AddTransactionSheet(existing: widget.transaction),
+    );
+    if (edited == true && mounted) {
+      Navigator.of(context).pop(true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -64,7 +78,14 @@ class _TransactionDetailSheetState extends ConsumerState<TransactionDetailSheet>
     final attachmentsAsync = ref.watch(_entryAttachmentsProvider(txn.id));
     final theme = Theme.of(context);
 
-    final canReverse = !txn.isReversed && txn.entryType != JournalEntryType.reversal;
+    final canDelete = !txn.isReversed && txn.entryType != JournalEntryType.reversal;
+    final canEdit = canDelete &&
+        const [
+          JournalEntryType.income,
+          JournalEntryType.expense,
+          JournalEntryType.transfer,
+          JournalEntryType.adjustment,
+        ].contains(txn.entryType);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
@@ -190,16 +211,32 @@ class _TransactionDetailSheetState extends ConsumerState<TransactionDetailSheet>
                 );
               },
             ),
-            if (canReverse) ...[
+            if (canDelete) ...[
               const SizedBox(height: 20),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.expense,
-                  side: const BorderSide(color: AppColors.expense),
-                ),
-                onPressed: _reversing ? null : _handleReverse,
-                icon: const Icon(Icons.undo_rounded),
-                label: Text(l10n.t('reverse_transaction')),
+              Row(
+                children: [
+                  if (canEdit) ...[
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _reversing ? null : _handleEdit,
+                        icon: const Icon(Icons.edit_outlined),
+                        label: Text(l10n.t('edit')),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.expense,
+                        side: const BorderSide(color: AppColors.expense),
+                      ),
+                      onPressed: _reversing ? null : _handleDelete,
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      label: Text(l10n.t('delete')),
+                    ),
+                  ),
+                ],
               ),
             ],
           ],

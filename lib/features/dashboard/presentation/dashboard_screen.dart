@@ -17,6 +17,7 @@ import '../data/dashboard_repository.dart';
 
 final _recentTransactionsProvider = FutureProvider<List<TransactionRecord>>((ref) async {
   final user = ref.watch(currentUserProvider);
+  ref.watch(transactionsRevisionProvider);
   if (user == null) return [];
   return ref.watch(transactionsRepositoryProvider).fetchTransactions(
         filter: const TransactionFilter(),

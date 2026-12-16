@@ -32,6 +32,10 @@ class TransactionsRepository {
   }) async {
     var query = _client.from('journal_entries').select(_selectCols);
 
+    if (!filter.includeReversed) {
+      query = query.eq('status', 'posted').neq('entry_type', 'reversal');
+    }
+
     final start = filter.effectiveStart;
     final end = filter.effectiveEndExclusive;
     if (start != null) {
@@ -239,14 +243,44 @@ class TransactionsRepository {
     );
   }
 
-  /// Auditable controlled reversal (never erases financial history).
+  /// Atomic double-entry transaction edit (reverses original + posts corrected entry + preserves attachments).
+  Future<String> editTransaction({
+    required String entryId,
+    required JournalEntryType entryType,
+    required String accountId,
+    required Money amount,
+    String? counterpartyAccountId,
+    Money? feeAmount,
+    String? categoryId,
+    AdjustmentDirection adjustmentDirection = AdjustmentDirection.increase,
+    required DateTime entryDate,
+    String description = '',
+    String? notes,
+  }) async {
+    final res = await _client.rpc('edit_journal_entry', params: {
+      'p_entry_id': entryId,
+      'p_entry_type': entryType.dbValue,
+      'p_account_id': accountId,
+      'p_amount': amount.toDbString(),
+      'p_counterparty_account_id': counterpartyAccountId,
+      'p_fee_amount': (feeAmount ?? Money.zero(currencyCode: amount.currencyCode)).toDbString(),
+      'p_category_id': categoryId,
+      'p_adjustment_direction': adjustmentDirection.name,
+      'p_entry_date': entryDate.toUtc().toIso8601String(),
+      'p_description': description.trim(),
+      'p_notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+    });
+    return res.toString();
+  }
+
+  /// Auditable controlled reversal / cancellation (removes balance & income/expense impact cleanly).
   Future<String> reverseEntry({
     required String entryId,
     required String reason,
   }) async {
     final res = await _client.rpc('reverse_journal_entry', params: {
       'p_entry_id': entryId,
-      'p_reason': reason.trim().isEmpty ? 'User reversal' : reason.trim(),
+      'p_reason': reason.trim().isEmpty ? 'Deleted by user' : reason.trim(),
     });
     return res.toString();
   }
