@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/l10n/app_localizations.dart';
+import '../../features/accounts/presentation/account_form_sheet.dart';
+import '../../features/debts/presentation/debt_form_sheet.dart';
+import '../../features/projects/presentation/projects_screen.dart';
 import '../../features/transactions/presentation/add_transaction_sheet.dart';
 import 'common_widgets.dart';
 import 'mizan_brand.dart';
@@ -55,15 +58,43 @@ class MizanShellScaffold extends ConsumerWidget {
       ),
     ];
 
-    void openAddTransaction() {
-      showModalBottomSheet<void>(
-        context: context,
-        useRootNavigator: true,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) => const AddTransactionSheet(),
-      );
-    }
+    // Context-aware primary FAB matching the active navigation tab
+    final (String fabLabel, VoidCallback fabAction) = switch (navigationShell.currentIndex) {
+      1 => (
+          l10n.t('add_account'),
+          () => showModalBottomSheet<void>(
+                context: context,
+                useRootNavigator: true,
+                isScrollControlled: true,
+                useSafeArea: true,
+                builder: (_) => const AccountFormSheet(),
+              ),
+        ),
+      3 => (
+          l10n.t('add_debt'),
+          () => showModalBottomSheet<void>(
+                context: context,
+                useRootNavigator: true,
+                isScrollControlled: true,
+                useSafeArea: true,
+                builder: (_) => const DebtFormSheet(),
+              ),
+        ),
+      4 => (
+          l10n.t('add_project'),
+          () => showProjectFormSheet(context, ref),
+        ),
+      _ => (
+          l10n.t('add_transaction'),
+          () => showModalBottomSheet<void>(
+                context: context,
+                useRootNavigator: true,
+                isScrollControlled: true,
+                useSafeArea: true,
+                builder: (_) => const AddTransactionSheet(),
+              ),
+        ),
+    };
 
     if (isWide) {
       return Scaffold(
@@ -84,10 +115,13 @@ class MizanShellScaffold extends ConsumerWidget {
                           const MizanLogoBadge(size: 42),
                           const SizedBox(height: 16),
                           FloatingActionButton.extended(
-                            heroTag: 'rail_add_txn',
-                            onPressed: openAddTransaction,
+                            heroTag: 'rail_add_action',
+                            onPressed: fabAction,
                             icon: const Icon(Icons.add),
-                            label: Text(l10n.t('add_transaction')),
+                            label: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 180),
+                              child: Text(fabLabel, key: ValueKey(fabLabel)),
+                            ),
                           ),
                         ],
                       ),
@@ -133,10 +167,13 @@ class MizanShellScaffold extends ConsumerWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'mobile_add_txn',
-        onPressed: openAddTransaction,
+        heroTag: 'mobile_add_action',
+        onPressed: fabAction,
         icon: const Icon(Icons.add),
-        label: Text(l10n.t('add_transaction')),
+        label: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: Text(fabLabel, key: ValueKey(fabLabel)),
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: navigationShell.currentIndex,

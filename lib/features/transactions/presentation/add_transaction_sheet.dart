@@ -602,84 +602,67 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
                     const SizedBox(height: 12),
                   ],
                   if (_tabCtrl.index == 0 || _tabCtrl.index == 1) ...[
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            key: ValueKey(
-                              'cat_${_tabCtrl.index}_${filteredCats.length}_${_categoryId ?? ''}_$_catDropdownCounter',
-                            ),
-                            initialValue: filteredCats.any((c) => c.id == _categoryId)
-                                ? _categoryId
-                                : null,
-                            decoration: InputDecoration(labelText: l10n.t('category')),
-                            items: [
-                              ...filteredCats.map(
-                                (c) => DropdownMenuItem(
-                                  value: c.id,
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 10,
-                                        height: 10,
-                                        decoration: BoxDecoration(
-                                          color: AppColors.parseHex(c.colorHex),
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Flexible(
-                                        child: Text(
-                                          c.localizedName(l10n.isArabic),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    ],
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(
+                        'cat_${_tabCtrl.index}_${filteredCats.length}_${_categoryId ?? ''}_$_catDropdownCounter',
+                      ),
+                      initialValue: filteredCats.any((c) => c.id == _categoryId)
+                          ? _categoryId
+                          : null,
+                      decoration: InputDecoration(labelText: l10n.t('category')),
+                      items: [
+                        ...filteredCats.map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.parseHex(c.colorHex),
+                                    shape: BoxShape.circle,
                                   ),
                                 ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    c.localizedName(l10n.isArabic),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: _kAddNewCategorySentinel,
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.add_circle_outline_rounded,
+                                size: 18,
+                                color: AppColors.primary,
                               ),
-                              DropdownMenuItem(
-                                value: _kAddNewCategorySentinel,
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.add_circle_outline_rounded,
-                                      size: 18,
-                                      color: AppColors.primary,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      l10n.t('add_category'),
-                                      style: const TextStyle(
-                                        color: AppColors.primary,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
+                              const SizedBox(width: 8),
+                              Text(
+                                l10n.t('add_category'),
+                                style: const TextStyle(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ],
-                            onChanged: (v) {
-                              if (v == _kAddNewCategorySentinel) {
-                                _quickCreateCategory();
-                                return;
-                              }
-                              setState(() => _categoryId = v);
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          height: 54,
-                          width: 50,
-                          child: IconButton.filledTonal(
-                            tooltip: l10n.t('add_category'),
-                            onPressed: _quickCreateCategory,
-                            icon: const Icon(Icons.add_rounded),
                           ),
                         ),
                       ],
+                      onChanged: (v) {
+                        if (v == _kAddNewCategorySentinel) {
+                          _quickCreateCategory();
+                          return;
+                        }
+                        setState(() => _categoryId = v);
+                      },
                     ),
                     const SizedBox(height: 12),
                   ],
