@@ -1,4 +1,19 @@
+<p align="center">
+  <img src="assets/images/mizan_logo_full.png" alt="Mizan Logo" width="320" />
+</p>
+
 # Mizan — Account-Based Personal Finance Management Application
+
+### تحميل تطبيق ميزان للأندرويد | Download Mizan for Android (APK)
+
+> **رابط التحميل المباشر (Android APK):**
+> **[تحميل Mizan.apk (أحدث إصدار) / Download Mizan.apk (Latest Release)](https://github.com/Abdullah-Sherif935/Mizan/releases/latest/download/Mizan.apk)**
+>
+> أو من صفحة الإصدارات: **[GitHub Releases](https://github.com/Abdullah-Sherif935/Mizan/releases/latest)**
+>
+> *(Android 6.0+ / API 23+ — بعد التحميل اضغط على الملف لتثبيته على جهازك)*
+
+---
 
 **Mizan** is a multi-platform (Android, iOS, Web) personal finance management application built with **Flutter**, **Dart**, **Riverpod**, **GoRouter**, **Material 3**, **SQLite** offline-first sync, and **Supabase (PostgreSQL + Auth + Private Storage + Edge Functions)**.
 
