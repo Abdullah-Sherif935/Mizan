@@ -77,7 +77,7 @@ class CategoriesRepository {
         .toList();
   }
 
-  Future<void> createCategory({
+  Future<CategoryModel> createCategory({
     required String userId,
     required String name,
     String? nameAr,
@@ -85,7 +85,7 @@ class CategoriesRepository {
     String icon = 'category',
     String colorHex = '#0F766E',
   }) async {
-    await _client.from('categories').insert({
+    final row = await _client.from('categories').insert({
       'user_id': userId,
       'name': name.trim(),
       'name_ar': nameAr?.trim().isEmpty == true ? null : nameAr?.trim(),
@@ -93,7 +93,8 @@ class CategoriesRepository {
       'icon': icon,
       'color_hex': colorHex,
       'is_system': false,
-    });
+    }).select().single();
+    return CategoryModel.fromMap(row);
   }
 
   Future<void> updateCategory({

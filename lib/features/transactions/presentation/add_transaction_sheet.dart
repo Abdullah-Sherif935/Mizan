@@ -35,7 +35,10 @@ class AddTransactionSheet extends ConsumerStatefulWidget {
 
 class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
     with SingleTickerProviderStateMixin {
+  static const String _kAddNewCategorySentinel = '__add_new_category__';
+
   late final TabController _tabCtrl;
+  int _catDropdownCounter = 0;
   final _formKey = GlobalKey<FormState>();
   final _amountCtrl = TextEditingController();
   final _feeCtrl = TextEditingController();
@@ -106,6 +109,153 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
     _descCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _quickCreateCategory() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+    final l10n = AppLocalizations.of(context);
+    final isIncome = _tabCtrl.index == 1;
+    final catType = isIncome ? CategoryType.income : CategoryType.expense;
+    final nameCtrl = TextEditingController();
+    const palette = [
+      '#0F766E',
+      '#0284C7',
+      '#16A34A',
+      '#D97706',
+      '#DC2626',
+      '#7C3AED',
+    ];
+    String selectedColor = isIncome ? '#16A34A' : '#0F766E';
+    bool creating = false;
+    String? dialogError;
+
+    final created = await showDialog<CategoryModel>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            l10n.isArabic
+                ? (isIncome ? 'إضافة تصنيف دخل جديد' : 'إضافة تصنيف مصروف جديد')
+                : (isIncome ? 'New Income Category' : 'New Expense Category'),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  labelText: l10n.isArabic ? 'اسم التصنيف' : 'Category Name',
+                  hintText: l10n.isArabic
+                      ? (isIncome ? 'مثال: عمل حر، مكافأة...' : 'مثال: سيراميك، مواصلات...')
+                      : (isIncome ? 'e.g. Freelance, Bonus...' : 'e.g. Groceries, Ceramic...'),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: palette.map((hex) {
+                  final color = AppColors.parseHex(hex);
+                  final isSelected = selectedColor == hex;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => setDialogState(() => selectedColor = hex),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                        border: isSelected
+                            ? Border.all(
+                                color: Theme.of(ctx).colorScheme.onSurface,
+                                width: 2.5,
+                              )
+                            : null,
+                      ),
+                      child: isSelected
+                          ? const Icon(Icons.check, size: 16, color: Colors.white)
+                          : null,
+                    ),
+                  );
+                }).toList(),
+              ),
+              if (dialogError != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  dialogError!,
+                  style: const TextStyle(color: AppColors.expense, fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: creating ? null : () => Navigator.of(ctx).pop(),
+              child: Text(l10n.t('cancel')),
+            ),
+            FilledButton(
+              onPressed: creating
+                  ? null
+                  : () async {
+                      final raw = nameCtrl.text.trim();
+                      if (raw.isEmpty) {
+                        setDialogState(() => dialogError = l10n.t('required_field'));
+                        return;
+                      }
+                      setDialogState(() {
+                        creating = true;
+                        dialogError = null;
+                      });
+                      try {
+                        final cat = await ref.read(categoriesRepositoryProvider).createCategory(
+                              userId: user.id,
+                              name: raw,
+                              nameAr: l10n.isArabic ? raw : null,
+                              type: catType,
+                              colorHex: selectedColor,
+                            );
+                        if (ctx.mounted) Navigator.of(ctx).pop(cat);
+                      } catch (e) {
+                        setDialogState(() {
+                          creating = false;
+                          dialogError = e.toString();
+                        });
+                      }
+                    },
+              child: creating
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : Text(l10n.t('save')),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+
+    if (created != null && mounted) {
+      ref.invalidate(categoriesProvider);
+      try {
+        await ref.read(categoriesProvider.future);
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _categoryId = created.id;
+          _catDropdownCounter++;
+        });
+      }
+    } else if (mounted) {
+      // Reset dropdown back to previously selected category if user cancelled
+      setState(() => _catDropdownCounter++);
+    }
   }
 
   Future<void> _pickAttachment() async {
@@ -452,16 +602,84 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
                     const SizedBox(height: 12),
                   ],
                   if (_tabCtrl.index == 0 || _tabCtrl.index == 1) ...[
-                    DropdownButtonFormField<String>(
-                      initialValue: _categoryId,
-                      decoration: InputDecoration(labelText: l10n.t('category')),
-                      items: filteredCats
-                          .map((c) => DropdownMenuItem(
-                                value: c.id,
-                                child: Text(c.localizedName(l10n.isArabic)),
-                              ))
-                          .toList(),
-                      onChanged: (v) => setState(() => _categoryId = v),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              'cat_${_tabCtrl.index}_${filteredCats.length}_${_categoryId ?? ''}_$_catDropdownCounter',
+                            ),
+                            initialValue: filteredCats.any((c) => c.id == _categoryId)
+                                ? _categoryId
+                                : null,
+                            decoration: InputDecoration(labelText: l10n.t('category')),
+                            items: [
+                              ...filteredCats.map(
+                                (c) => DropdownMenuItem(
+                                  value: c.id,
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 10,
+                                        height: 10,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.parseHex(c.colorHex),
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          c.localizedName(l10n.isArabic),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              DropdownMenuItem(
+                                value: _kAddNewCategorySentinel,
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.add_circle_outline_rounded,
+                                      size: 18,
+                                      color: AppColors.primary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      l10n.t('add_category'),
+                                      style: const TextStyle(
+                                        color: AppColors.primary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              if (v == _kAddNewCategorySentinel) {
+                                _quickCreateCategory();
+                                return;
+                              }
+                              setState(() => _categoryId = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          height: 54,
+                          width: 50,
+                          child: IconButton.filledTonal(
+                            tooltip: l10n.t('add_category'),
+                            onPressed: _quickCreateCategory,
+                            icon: const Icon(Icons.add_rounded),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -473,7 +691,10 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
                         prefixIcon: const Icon(Icons.architecture_outlined),
                       ),
                       items: [
-                        const DropdownMenuItem<String?>(value: null, child: Text('None')),
+                        DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text(l10n.isArabic ? 'بدون مشروع' : 'None'),
+                        ),
                         ...eligibleProjects.map(
                           (p) => DropdownMenuItem(value: p.id, child: Text(p.name)),
                         ),

@@ -108,16 +108,16 @@ jobs:
       - name: Publish GitHub Release with direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2
-          name: Mizan v1.0.2 (Android APK — Native Google Sign-In)
+          tag_name: v1.0.3
+          name: Mizan v1.0.3 (Android APK)
           make_latest: true
           body: |
-            ## Mizan v1.0.2 — Personal Finance Management App (Android)
+            ## Mizan v1.0.3 — Personal Finance Management App (Android)
 
-            Download **`Mizan.apk`** below to install Mizan on Android (Android 6.0+ / API 23+, signed with persistent V1+V2+V3 release signature).
+            Download **`Mizan.apk`** below to install or update Mizan seamlessly on Android (Android 6.0+ / API 23+).
 
-            ### What's New in v1.0.2
-            - **Native In-App Google Sign-In**: Tap "Continue with Google" to choose from your device's Gmail accounts directly inside Mizan (no external browser redirect and no `supabase.co` URL!).
-            - **Persistent Release Signing**: Future updates install seamlessly on top of the app.
+            ### What's New in v1.0.3
+            - **Quick Add Category inside Add/Edit Transaction**: Tap the `+` button next to Category (or `+ Add Category` inside the dropdown) to create and auto-select a new Income/Expense category on the fly without leaving your transaction.
+            - **Native In-App Google Sign-In & Persistent Release Signing**: Updates cleanly on top of v1.0.2.
           files: |
             build/app/outputs/flutter-apk/Mizan.apk
