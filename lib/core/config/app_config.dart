@@ -27,10 +27,10 @@ class AppConfig {
     defaultValue: 'com.mizan.app://login-callback',
   );
 
-  /// Google OAuth Web Client ID (required for native Android/iOS ID token exchange with Supabase).
+  /// Public Google OAuth Web Client ID (non-secret; required for native Android/iOS ID token exchange with Supabase).
   static const String googleWebClientId = String.fromEnvironment(
     'GOOGLE_WEB_CLIENT_ID',
-    defaultValue: '',
+    defaultValue: '669319293277-ml09c42u87ki380jmcofrq0fbl2j7ult.apps.googleusercontent.com',
   );
 
   /// Google OAuth iOS Client ID (required for native iOS Google Sign-In).

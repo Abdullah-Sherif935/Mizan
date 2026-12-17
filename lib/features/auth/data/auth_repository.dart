@@ -63,37 +63,57 @@ class AuthRepository {
     }
 
     if (AppConfig.hasNativeGoogleConfig && (Platform.isAndroid || Platform.isIOS)) {
-      if (!_googleInitialized) {
-        await GoogleSignIn.instance.initialize(
-          clientId: Platform.isIOS && AppConfig.googleIosClientId.isNotEmpty
-              ? AppConfig.googleIosClientId
-              : null,
-          serverClientId: AppConfig.googleWebClientId,
-        );
-        _googleInitialized = true;
-      }
+      try {
+        if (!_googleInitialized) {
+          await GoogleSignIn.instance.initialize(
+            clientId: Platform.isIOS && AppConfig.googleIosClientId.isNotEmpty
+                ? AppConfig.googleIosClientId
+                : null,
+            serverClientId: AppConfig.googleWebClientId,
+          );
+          _googleInitialized = true;
+        }
 
-      final googleAccount = await GoogleSignIn.instance.authenticate();
-      final idToken = googleAccount.authentication.idToken;
-      if (idToken == null || idToken.isEmpty) {
-        throw const AuthException(
-          'Google Sign-In did not return an ID token. Verify GOOGLE_WEB_CLIENT_ID configuration.',
-        );
-      }
+        final googleAccount = await GoogleSignIn.instance.authenticate();
+        final idToken = googleAccount.authentication.idToken;
+        if (idToken == null || idToken.isEmpty) {
+          throw const AuthException(
+            'Google Sign-In did not return an ID token. Verify GOOGLE_WEB_CLIENT_ID configuration.',
+          );
+        }
 
-      await _client.auth.signInWithIdToken(
-        provider: OAuthProvider.google,
-        idToken: idToken,
-      );
-      await bootstrapUserProfile(fullName: googleAccount.displayName);
-      return;
+        await _client.auth.signInWithIdToken(
+          provider: OAuthProvider.google,
+          idToken: idToken,
+        );
+        await bootstrapUserProfile(fullName: googleAccount.displayName);
+        return;
+      } on GoogleSignInException catch (e) {
+        if (e.code == GoogleSignInExceptionCode.canceled) {
+          // User closed the native account chooser — do not show an error banner.
+          return;
+        }
+        // If native Google Play Services / Credential Manager is unavailable on this device,
+        // fall back cleanly to an in-app browser tab instead of failing completely.
+        if (e.code == GoogleSignInExceptionCode.providerConfigurationError ||
+            e.code == GoogleSignInExceptionCode.clientConfigurationError) {
+          await _client.auth.signInWithOAuth(
+            OAuthProvider.google,
+            redirectTo: AppConfig.oauthRedirectUrl,
+            authScreenLaunchMode: LaunchMode.inAppBrowserView,
+            queryParams: const {'prompt': 'select_account'},
+          );
+          return;
+        }
+        rethrow;
+      }
     }
 
-    // Fallback: PKCE browser OAuth via Supabase (works on Android/iOS with deep link redirect)
+    // Fallback: PKCE in-app browser OAuth via Supabase (works on Android/iOS with deep link redirect)
     await _client.auth.signInWithOAuth(
       OAuthProvider.google,
       redirectTo: AppConfig.oauthRedirectUrl,
-      authScreenLaunchMode: LaunchMode.externalApplication,
+      authScreenLaunchMode: LaunchMode.inAppBrowserView,
       queryParams: const {
         'prompt': 'select_account',
       },

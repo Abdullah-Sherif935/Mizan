@@ -51,10 +51,13 @@ jobs:
         run: |
           KEYSTORE_PATH="$GITHUB_WORKSPACE/android/app/mizan-release.jks"
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
             STORE_PASS="$KEYSTORE_PASSWORD"
-            ALIAS="${KEY_ALIAS:-mizan}"
+            # Auto-detect the exact alias inside the PKCS12 keystore so Gradle always matches it
+            DETECTED_ALIAS=$(keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASS" | awk -F',' '/PrivateKeyEntry/ {print $1; exit}')
+            ALIAS="${DETECTED_ALIAS:-${KEY_ALIAS:-mizan}}"
             KEY_PASS="${KEY_PASSWORD:-$STORE_PASS}"
+            echo "Loaded persistent release keystore (alias detected)."
           else
             STORE_PASS="MizanRelease2026!"
             ALIAS="mizan"
@@ -77,8 +80,10 @@ jobs:
           storeFile=$KEYSTORE_PATH
           EOF
 
-      - name: Build Android Release APK
-        run: flutter build apk --release
+      - name: Build Android Release APK (with Native Google Sign-In)
+        run: |
+          flutter build apk --release \
+            --dart-define=GOOGLE_WEB_CLIENT_ID=669319293277-ml09c42u87ki380jmcofrq0fbl2j7ult.apps.googleusercontent.com
 
       - name: Prepare & Verify Signed APK (V1 + V2 + V3)
         run: |
@@ -103,20 +108,16 @@ jobs:
       - name: Publish GitHub Release with direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: Mizan v1.0.1 (Android APK)
+          tag_name: v1.0.2
+          name: Mizan v1.0.2 (Android APK — Native Google Sign-In)
           make_latest: true
           body: |
-            ## Mizan v1.0.1 — Personal Finance Management App (Android)
+            ## Mizan v1.0.2 — Personal Finance Management App (Android)
 
-            Download **`Mizan.apk`** below to install Mizan on Android (Android 6.0+ / API 23+, signed with V1+V2+V3 release signature for full compatibility across Samsung, Huawei/EMUI, Xiaomi, Oppo, and Pixel devices).
+            Download **`Mizan.apk`** below to install Mizan on Android (Android 6.0+ / API 23+, signed with persistent V1+V2+V3 release signature).
 
-            ### Highlights
-            - Account-based double-entry financial ledger (Cash, Bank, Wallet, Savings, Credit Card, Custom)
-            - Multi-account loan receiving & split repayments
-            - Project cost tracking, budgets, recurring transactions, and savings goals
-            - Google Sign-In & Email authentication backed by Supabase RLS
-            - Offline-first SQLite synchronization queue
-            - Full Arabic (RTL) & English (LTR), Light & Dark themes, and formatted bilingual PDF exports
+            ### What's New in v1.0.2
+            - **Native In-App Google Sign-In**: Tap "Continue with Google" to choose from your device's Gmail accounts directly inside Mizan (no external browser redirect and no `supabase.co` URL!).
+            - **Persistent Release Signing**: Future updates install seamlessly on top of the app.
           files: |
             build/app/outputs/flutter-apk/Mizan.apk
