@@ -108,17 +108,17 @@ jobs:
       - name: Publish GitHub Release with direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.5
-          name: Mizan v1.0.5 (Android APK)
+          tag_name: v1.0.6
+          name: Mizan v1.0.6 (Android APK)
           make_latest: true
           body: |
-            ## Mizan v1.0.5 — Personal Finance Management App (Android)
+            ## Mizan v1.0.6 — Personal Finance Management App (Android)
 
             Download **`Mizan.apk`** below to install or update Mizan seamlessly on Android (Android 6.0+ / API 23+).
 
-            ### What's New in v1.0.5
-            - **Context-Aware Floating Action Button**: Automatically adapts to `+ Add Account` on Accounts, `+ Add Project` on Projects, `+ Add Debt` on Debts, and `+ Add Transaction` on Home, Transactions & Reports.
-            - **Cleaner Category Dropdown**: Add new categories directly from the bottom of the Category dropdown without an extra side button.
-            - **Root-Navigator Modal Sheets**: All forms open cleanly above the FAB and Bottom Navigation Bar.
+            ### What's New in v1.0.6
+            - **Center-Docked Circular Glowing Action Button & Notched Bottom Bar**: Symmetric 3 + `[+]` + 3 fintech navigation bar with curved cradle around the centered circular `+` button.
+            - **4-Circle Radial Quick Menu**: Tapping `+` on Home, Transactions, or Reports smoothly fans out 4 circular buttons in an arc above it: **Expense**, **Income**, **Transfer**, and **Adjustment** (each opening directly on its tab!).
+            - **Context-Aware Center Action**: Tapping `+` on Accounts opens **Add Account**, on Projects opens **Add Project**, and on Debts fans out **Add Debt** & **Receive Loan** — with redundant top `+` icons removed for a cleaner AppBar.
           files: |
             build/app/outputs/flutter-apk/Mizan.apk

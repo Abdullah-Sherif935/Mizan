@@ -196,14 +196,6 @@ class ProjectsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.t('projects_title')),
-        actions: [
-          IconButton(
-            tooltip: l10n.t('add_project'),
-            onPressed: () => openProjectForm(),
-            icon: const Icon(Icons.add_circle_outline),
-          ),
-          const SizedBox(width: 8),
-        ],
       ),
       body: RefreshIndicator(
         onRefresh: () async => invalidateFinancialProviders(ref),

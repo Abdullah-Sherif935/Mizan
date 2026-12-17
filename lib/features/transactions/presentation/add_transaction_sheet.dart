@@ -22,11 +22,13 @@ class AddTransactionSheet extends ConsumerStatefulWidget {
     super.key,
     this.preselectedAccountId,
     this.preselectedProjectId,
+    this.initialTabIndex,
     this.existing,
   });
 
   final String? preselectedAccountId;
   final String? preselectedProjectId;
+  final int? initialTabIndex;
   final TransactionRecord? existing;
 
   @override
@@ -65,12 +67,13 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
   void initState() {
     super.initState();
     final ex = widget.existing;
-    final initialTab = switch (ex?.entryType) {
-      JournalEntryType.income => 1,
-      JournalEntryType.transfer => 2,
-      JournalEntryType.adjustment => 3,
-      _ => 0,
-    };
+    final initialTab = widget.initialTabIndex ??
+        switch (ex?.entryType) {
+          JournalEntryType.income => 1,
+          JournalEntryType.transfer => 2,
+          JournalEntryType.adjustment => 3,
+          _ => 0,
+        };
     _tabCtrl = TabController(length: 4, initialIndex: initialTab, vsync: this);
     _tabCtrl.addListener(() {
       if (!_tabCtrl.indexIsChanging) {

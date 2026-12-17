@@ -36,13 +36,7 @@ class AccountsScreen extends ConsumerWidget {
             selected: showArchived,
             onSelected: (v) => ref.read(showArchivedAccountsProvider.notifier).set(v),
           ),
-          const SizedBox(width: 8),
-          IconButton(
-            tooltip: l10n.t('add_account'),
-            onPressed: openCreate,
-            icon: const Icon(Icons.add_circle_outline),
-          ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
         ],
       ),
       body: RefreshIndicator(
