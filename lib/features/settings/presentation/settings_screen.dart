@@ -5,6 +5,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_brand.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../sync/data/sync_engine.dart';
 import 'preferences_controller.dart';
@@ -77,6 +78,104 @@ class SettingsScreen extends ConsumerWidget {
                   selected: {prefs.themeMode},
                   onSelectionChanged: (s) =>
                       ref.read(preferencesProvider.notifier).setThemeMode(s.first),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    const MizanLogoBadge(size: 30),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(l10n.t('app_logo'),
+                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                          Text(
+                            l10n.t('choose_app_logo'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: MizanLogoCatalog.presets.map((preset) {
+                    final selected = prefs.logoKey == preset.key;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => ref.read(preferencesProvider.notifier).setLogoKey(preset.key),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        width: 104,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? theme.colorScheme.primary.withValues(alpha: 0.12)
+                              : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: selected
+                                ? theme.colorScheme.primary
+                                : theme.dividerColor.withValues(alpha: 0.45),
+                            width: selected ? 2 : 1,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                MizanLogoBadge(size: 40, presetOverride: preset),
+                                if (selected)
+                                  Positioned(
+                                    top: -4,
+                                    right: -4,
+                                    child: Container(
+                                      width: 18,
+                                      height: 18,
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.primary,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: theme.colorScheme.surface,
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.check_rounded,
+                                        size: 12,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              preset.localizedName(l10n.isArabic),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                color: selected
+                                    ? theme.colorScheme.primary
+                                    : theme.colorScheme.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
                 ),
                 const SizedBox(height: 16),
                 Text(l10n.t('language'),

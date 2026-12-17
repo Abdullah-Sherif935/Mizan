@@ -13,6 +13,7 @@ class UserPreferences {
     this.hideBalances = false,
     this.biometricLockEnabled = false,
     this.budgetAlertThresholdPct = 80,
+    this.logoKey = 'classic_scale',
   });
 
   final ThemeMode themeMode;
@@ -21,6 +22,7 @@ class UserPreferences {
   final bool hideBalances;
   final bool biometricLockEnabled;
   final int budgetAlertThresholdPct;
+  final String logoKey;
 
   Locale get locale => Locale(localeCode);
 
@@ -31,6 +33,7 @@ class UserPreferences {
     bool? hideBalances,
     bool? biometricLockEnabled,
     int? budgetAlertThresholdPct,
+    String? logoKey,
   }) {
     return UserPreferences(
       themeMode: themeMode ?? this.themeMode,
@@ -39,6 +42,7 @@ class UserPreferences {
       hideBalances: hideBalances ?? this.hideBalances,
       biometricLockEnabled: biometricLockEnabled ?? this.biometricLockEnabled,
       budgetAlertThresholdPct: budgetAlertThresholdPct ?? this.budgetAlertThresholdPct,
+      logoKey: logoKey ?? this.logoKey,
     );
   }
 
@@ -72,6 +76,7 @@ class UserPreferences {
       hideBalances: (map['hide_balances'] as bool?) ?? false,
       biometricLockEnabled: (map['biometric_lock_enabled'] as bool?) ?? false,
       budgetAlertThresholdPct: (num.tryParse('${map['budget_alert_threshold_pct']}') ?? 80).round(),
+      logoKey: (map['logo_key'] as String?) ?? 'classic_scale',
     );
   }
 }
@@ -82,6 +87,7 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
   static const _kCurrency = 'mizan_currency';
   static const _kHide = 'mizan_hide_balances';
   static const _kBio = 'mizan_biometric';
+  static const _kLogo = 'mizan_logo_key';
 
   @override
   UserPreferences build() {
@@ -99,6 +105,7 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
       defaultCurrency: prefs.getString(_kCurrency) ?? 'EGP',
       hideBalances: prefs.getBool(_kHide) ?? false,
       biometricLockEnabled: prefs.getBool(_kBio) ?? false,
+      logoKey: prefs.getString(_kLogo) ?? 'classic_scale',
     );
     state = local;
 
@@ -128,6 +135,7 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
     await prefs.setString(_kCurrency, p.defaultCurrency);
     await prefs.setBool(_kHide, p.hideBalances);
     await prefs.setBool(_kBio, p.biometricLockEnabled);
+    await prefs.setString(_kLogo, p.logoKey);
   }
 
   Future<void> _persist(UserPreferences updated) async {
@@ -144,6 +152,7 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
         'hide_balances': updated.hideBalances,
         'biometric_lock_enabled': updated.biometricLockEnabled,
         'budget_alert_threshold_pct': updated.budgetAlertThresholdPct,
+        'logo_key': updated.logoKey,
       });
     } catch (_) {
       // Offline resilient
@@ -156,6 +165,7 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
   Future<void> setHideBalances(bool hide) => _persist(state.copyWith(hideBalances: hide));
   Future<void> setBiometricLock(bool enabled) =>
       _persist(state.copyWith(biometricLockEnabled: enabled));
+  Future<void> setLogoKey(String key) => _persist(state.copyWith(logoKey: key));
 }
 
 final preferencesProvider = NotifierProvider<PreferencesNotifier, UserPreferences>(

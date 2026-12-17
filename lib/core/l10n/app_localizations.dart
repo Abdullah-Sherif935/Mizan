@@ -221,6 +221,8 @@ class AppLocalizations {
     'export_pdf': 'Export PDF Report',
     // Settings & Sync
     'appearance': 'Appearance',
+    'app_logo': 'App Logo',
+    'choose_app_logo': 'Choose your preferred app logo',
     'theme_system': 'System',
     'theme_light': 'Light',
     'theme_dark': 'Dark',
@@ -444,6 +446,8 @@ class AppLocalizations {
     'export_pdf': 'تصدير تقرير PDF',
     // Settings & Sync
     'appearance': 'المظهر',
+    'app_logo': 'شعار التطبيق',
+    'choose_app_logo': 'اختر شعار التطبيق المفضل لديك',
     'theme_system': 'النظام',
     'theme_light': 'فاتح',
     'theme_dark': 'داكن',

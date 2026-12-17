@@ -7,6 +7,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_brand.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../settings/presentation/preferences_controller.dart';
@@ -49,17 +50,7 @@ class DashboardScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Row(
           children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppColors.primary, AppColors.primaryLight],
-                ),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.balance, color: Colors.white, size: 18),
-            ),
+            const MizanLogoBadge(size: 34),
             const SizedBox(width: 10),
             Text(l10n.t('app_name')),
           ],
@@ -90,38 +81,12 @@ class DashboardScreen extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),
           children: [
             // Period Selector Bar (Monthly / Yearly + arrows)
-            Row(
-              children: [
-                SegmentedButton<DashboardPeriodMode>(
-                  segments: [
-                    ButtonSegment(
-                      value: DashboardPeriodMode.monthly,
-                      label: Text(l10n.t('period_monthly'), maxLines: 1, softWrap: false),
-                    ),
-                    ButtonSegment(
-                      value: DashboardPeriodMode.yearly,
-                      label: Text(l10n.t('period_yearly'), maxLines: 1, softWrap: false),
-                    ),
-                  ],
-                  selected: {period.mode},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (s) =>
-                      ref.read(dashboardPeriodProvider.notifier).setMode(s.first),
-                ),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => ref.read(dashboardPeriodProvider.notifier).previous(),
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                Text(
-                  periodLabel,
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                IconButton(
-                  onPressed: () => ref.read(dashboardPeriodProvider.notifier).next(),
-                  icon: const Icon(Icons.chevron_right),
-                ),
-              ],
+            MizanPeriodSwitcherBar(
+              mode: period.mode,
+              periodLabel: periodLabel,
+              onModeChanged: (m) => ref.read(dashboardPeriodProvider.notifier).setMode(m),
+              onPrevious: () => ref.read(dashboardPeriodProvider.notifier).previous(),
+              onNext: () => ref.read(dashboardPeriodProvider.notifier).next(),
             ),
             const SizedBox(height: 12),
 
@@ -137,87 +102,131 @@ class DashboardScreen extends ConsumerWidget {
               ),
               data: (summary) => Column(
                 children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(22),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFF0284C7)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(22),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              l10n.t('net_worth'),
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.18),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                summary.currencyCode,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ],
+                  MizanFadeSlide(
+                    offsetY: 14,
+                    child: Container(
+                      width: double.infinity,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFF0284C7)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
-                        const SizedBox(height: 8),
-                        AmountText(
-                          money: summary.netWorth,
-                          color: Colors.white,
-                          style: theme.textTheme.headlineLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
+                        borderRadius: BorderRadius.circular(24),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF0F766E).withValues(alpha: 0.28),
+                            blurRadius: 20,
+                            offset: const Offset(0, 10),
                           ),
-                        ),
-                        const SizedBox(height: 18),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _HeroStat(
-                                label: l10n.t('total_assets'),
-                                child: AmountText(
-                                  money: summary.totalAssets,
+                        ],
+                      ),
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            top: -36,
+                            right: -28,
+                            child: Container(
+                              width: 140,
+                              height: 140,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white.withValues(alpha: 0.08),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            bottom: -48,
+                            left: -20,
+                            child: Container(
+                              width: 120,
+                              height: 120,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white.withValues(alpha: 0.06),
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(22),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      l10n.t('net_worth'),
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.18),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Text(
+                                        summary.currencyCode,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                AmountText(
+                                  money: summary.netWorth,
                                   color: Colors.white,
-                                  style: theme.textTheme.titleSmall,
+                                  style: theme.textTheme.headlineLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
-                              ),
-                            ),
-                            Expanded(
-                              child: _HeroStat(
-                                label: l10n.t('total_liabilities'),
-                                child: AmountText(
-                                  money: summary.totalLiabilities,
-                                  color: const Color(0xFFFECACA),
-                                  style: theme.textTheme.titleSmall,
+                                const SizedBox(height: 18),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _HeroStat(
+                                        label: l10n.t('total_assets'),
+                                        child: AmountText(
+                                          money: summary.totalAssets,
+                                          color: Colors.white,
+                                          style: theme.textTheme.titleSmall,
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: _HeroStat(
+                                        label: l10n.t('total_liabilities'),
+                                        child: AmountText(
+                                          money: summary.totalLiabilities,
+                                          color: const Color(0xFFFECACA),
+                                          style: theme.textTheme.titleSmall,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ),
+                              ],
                             ),
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
 
                   // Cash Flow + Debts KPI Grid
-                  LayoutBuilder(
+                  MizanFadeSlide(
+                    delayMs: 80,
+                    offsetY: 12,
+                    child: LayoutBuilder(
                     builder: (context, constraints) {
                       final cols = constraints.maxWidth >= 700 ? 5 : 2;
                       final cards = [
@@ -275,6 +284,7 @@ class DashboardScreen extends ConsumerWidget {
                         itemBuilder: (_, i) => cards[i],
                       );
                     },
+                  ),
                   ),
                 ],
               ),
@@ -369,35 +379,39 @@ class DashboardScreen extends ConsumerWidget {
             const SizedBox(height: 22),
 
             // Charts Section (Responsive side-by-side on wide screens)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final spendingCard = _SpendingChartCard(
-                  title: l10n.t('spending_by_category'),
-                  asyncSlices: spendingAsync,
-                  isArabic: l10n.isArabic,
-                );
-                final cashflowCard = _CashflowBarChartCard(
-                  title: '${l10n.t('income_vs_expenses')} (${period.year})',
-                  asyncSeries: seriesAsync,
-                );
-                if (constraints.maxWidth >= 820) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            MizanFadeSlide(
+              delayMs: 140,
+              offsetY: 12,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final spendingCard = _SpendingChartCard(
+                    title: l10n.t('spending_by_category'),
+                    asyncSlices: spendingAsync,
+                    isArabic: l10n.isArabic,
+                  );
+                  final cashflowCard = _CashflowBarChartCard(
+                    title: '${l10n.t('income_vs_expenses')} (${period.year})',
+                    asyncSeries: seriesAsync,
+                  );
+                  if (constraints.maxWidth >= 820) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: spendingCard),
+                        const SizedBox(width: 14),
+                        Expanded(child: cashflowCard),
+                      ],
+                    );
+                  }
+                  return Column(
                     children: [
-                      Expanded(child: spendingCard),
-                      const SizedBox(width: 14),
-                      Expanded(child: cashflowCard),
+                      spendingCard,
+                      const SizedBox(height: 14),
+                      cashflowCard,
                     ],
                   );
-                }
-                return Column(
-                  children: [
-                    spendingCard,
-                    const SizedBox(height: 14),
-                    cashflowCard,
-                  ],
-                );
-              },
+                },
+              ),
             ),
 
             const SizedBox(height: 22),

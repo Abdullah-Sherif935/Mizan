@@ -24,18 +24,18 @@ class AppColors {
   static const Color debtIOwe = Color(0xFFE11D48);
 
   // Light Surfaces
-  static const Color lightBackground = Color(0xFFF8FAFC);
+  static const Color lightBackground = Color(0xFFF3F7FA);
   static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightSurfaceVariant = Color(0xFFF1F5F9);
-  static const Color lightBorder = Color(0xFFE2E8F0);
+  static const Color lightSurfaceVariant = Color(0xFFEEF4F8);
+  static const Color lightBorder = Color(0xFFDCE6EE);
   static const Color lightTextPrimary = Color(0xFF0F172A);
   static const Color lightTextSecondary = Color(0xFF475569);
 
   // Dark Surfaces
-  static const Color darkBackground = Color(0xFF0B1120);
-  static const Color darkSurface = Color(0xFF111827);
-  static const Color darkSurfaceVariant = Color(0xFF1E293B);
-  static const Color darkBorder = Color(0xFF334155);
+  static const Color darkBackground = Color(0xFF070D19);
+  static const Color darkSurface = Color(0xFF101A2E);
+  static const Color darkSurfaceVariant = Color(0xFF18253E);
+  static const Color darkBorder = Color(0xFF253552);
   static const Color darkTextPrimary = Color(0xFFF8FAFC);
   static const Color darkTextSecondary = Color(0xFF94A3B8);
 

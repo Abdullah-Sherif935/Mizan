@@ -9,6 +9,7 @@ import 'core/theme/app_theme.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/settings/presentation/preferences_controller.dart';
 import 'features/sync/data/sync_engine.dart';
+import 'shared/widgets/mizan_brand.dart';
 
 class MizanApp extends ConsumerStatefulWidget {
   const MizanApp({super.key});
@@ -51,6 +52,9 @@ class _MizanAppState extends ConsumerState<MizanApp> {
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
+      builder: (context, child) => MizanAmbientBackground(
+        child: child ?? const SizedBox.shrink(),
+      ),
       routerConfig: router,
     );
   }

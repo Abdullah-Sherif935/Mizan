@@ -42,7 +42,6 @@ class AppTheme {
     );
 
     final surfaceColor = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final scaffoldBg = isDark ? AppColors.darkBackground : AppColors.lightBackground;
     final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
 
     return ThemeData(
@@ -50,10 +49,10 @@ class AppTheme {
       brightness: brightness,
       colorScheme: colorScheme,
       fontFamily: fontFamily,
-      scaffoldBackgroundColor: scaffoldBg,
+      scaffoldBackgroundColor: Colors.transparent,
       textTheme: baseText,
       appBarTheme: AppBarTheme(
-        backgroundColor: scaffoldBg,
+        backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
@@ -63,11 +62,14 @@ class AppTheme {
         ),
       ),
       cardTheme: CardThemeData(
-        color: surfaceColor,
-        elevation: 0,
+        color: isDark
+            ? surfaceColor.withValues(alpha: 0.88)
+            : surfaceColor.withValues(alpha: 0.94),
+        elevation: isDark ? 0 : 1,
+        shadowColor: Colors.black.withValues(alpha: 0.05),
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: borderColor, width: 1),
         ),
       ),

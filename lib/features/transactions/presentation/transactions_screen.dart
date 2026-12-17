@@ -5,8 +5,10 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_brand.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../categories/data/categories_repository.dart';
+import '../../dashboard/data/dashboard_repository.dart';
 import '../../reports/data/export_service.dart';
 import '../data/transactions_repository.dart';
 import '../domain/transaction_model.dart';
@@ -24,6 +26,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   static const int _pageSize = 25;
 
   late TransactionFilter _filter;
+  DashboardPeriodMode _periodMode = DashboardPeriodMode.monthly;
+  late int _periodYear;
+  late int _periodMonth;
   final _searchCtrl = TextEditingController();
   final _minCtrl = TextEditingController();
   final _maxCtrl = TextEditingController();
@@ -38,7 +43,55 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   void initState() {
     super.initState();
     final now = DateTime.now();
+    _periodYear = now.year;
+    _periodMonth = now.month;
     _filter = TransactionFilter(year: now.year, month: now.month);
+    _load(reset: true);
+  }
+
+  void _setPeriodMode(DashboardPeriodMode mode) {
+    setState(() {
+      _periodMode = mode;
+      _filter = mode == DashboardPeriodMode.monthly
+          ? _filter.copyWith(year: _periodYear, month: _periodMonth, clearRange: true)
+          : _filter.copyWith(year: _periodYear, clearMonth: true, clearRange: true);
+    });
+    _load(reset: true);
+  }
+
+  void _previousPeriod() {
+    setState(() {
+      if (_periodMode == DashboardPeriodMode.yearly) {
+        _periodYear--;
+        _filter = _filter.copyWith(year: _periodYear, clearMonth: true, clearRange: true);
+      } else {
+        if (_periodMonth == 1) {
+          _periodYear--;
+          _periodMonth = 12;
+        } else {
+          _periodMonth--;
+        }
+        _filter = _filter.copyWith(year: _periodYear, month: _periodMonth, clearRange: true);
+      }
+    });
+    _load(reset: true);
+  }
+
+  void _nextPeriod() {
+    setState(() {
+      if (_periodMode == DashboardPeriodMode.yearly) {
+        _periodYear++;
+        _filter = _filter.copyWith(year: _periodYear, clearMonth: true, clearRange: true);
+      } else {
+        if (_periodMonth == 12) {
+          _periodYear++;
+          _periodMonth = 1;
+        } else {
+          _periodMonth++;
+        }
+        _filter = _filter.copyWith(year: _periodYear, month: _periodMonth, clearRange: true);
+      }
+    });
     _load(reset: true);
   }
 
@@ -294,6 +347,15 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           maxAmount: _maxCtrl.text.trim().isEmpty ? null : _maxCtrl.text.trim(),
                           clearAmounts: _minCtrl.text.trim().isEmpty && _maxCtrl.text.trim().isEmpty,
                         );
+                        if (_filter.year != null) {
+                          _periodYear = _filter.year!;
+                          if (_filter.month != null) {
+                            _periodMonth = _filter.month!;
+                            _periodMode = DashboardPeriodMode.monthly;
+                          } else {
+                            _periodMode = DashboardPeriodMode.yearly;
+                          }
+                        }
                       });
                       Navigator.of(ctx).pop();
                       _load(reset: true);
@@ -357,7 +419,22 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: MizanPeriodSwitcherBar(
+              mode: _periodMode,
+              periodLabel: _filter.startDate != null && _filter.endDate != null
+                  ? '${DateFormat.MMMd(l10n.locale.languageCode).format(_filter.startDate!)} - ${DateFormat.MMMd(l10n.locale.languageCode).format(_filter.endDate!)}'
+                  : (_periodMode == DashboardPeriodMode.monthly
+                      ? DateFormat.yMMMM(l10n.locale.languageCode)
+                          .format(DateTime(_periodYear, _periodMonth))
+                      : '$_periodYear'),
+              onModeChanged: _setPeriodMode,
+              onPrevious: _previousPeriod,
+              onNext: _nextPeriod,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: TextField(
               controller: _searchCtrl,
               decoration: InputDecoration(
@@ -440,9 +517,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                         ? Icons.south_west_rounded
                                         : Icons.north_east_rounded));
 
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: MizanCard(
+                            return MizanFadeSlide(
+                              delayMs: (index % 8) * 30,
+                              offsetY: 8,
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: MizanCard(
                                 onTap: () async {
                                   final changed = await showModalBottomSheet<bool>(
                                     context: context,
@@ -521,12 +601,13 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    AmountText(
-                                      money: t.amount,
-                                      color: color,
-                                      style: theme.textTheme.titleSmall,
-                                    ),
-                                  ],
+                                      AmountText(
+                                        money: t.amount,
+                                        color: color,
+                                        style: theme.textTheme.titleSmall,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             );

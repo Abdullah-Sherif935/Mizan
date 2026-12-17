@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/l10n/app_localizations.dart';
-import '../../core/theme/app_colors.dart';
 import '../../features/transactions/presentation/add_transaction_sheet.dart';
 import 'common_widgets.dart';
+import 'mizan_brand.dart';
 
 class MizanShellScaffold extends ConsumerWidget {
   const MizanShellScaffold({
@@ -81,17 +81,7 @@ class MizanShellScaffold extends ConsumerWidget {
                       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
                       child: Column(
                         children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [AppColors.primary, AppColors.primaryLight],
-                              ),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(Icons.balance, color: Colors.white),
-                          ),
+                          const MizanLogoBadge(size: 42),
                           const SizedBox(height: 16),
                           FloatingActionButton.extended(
                             heroTag: 'rail_add_txn',

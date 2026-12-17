@@ -1,6 +1,6 @@
 # Mizan Supabase Migrations
 
-All 7 migrations below have been applied directly to the connected Mizan Supabase project (`wfnpqxywslryoyxpniwa`, PostgreSQL 17.12):
+All 10 migrations below have been applied directly to the connected Mizan Supabase project (`wfnpqxywslryoyxpniwa`, PostgreSQL 17.12):
 
 | Version | Name | Summary |
 |---|---|---|
@@ -13,6 +13,7 @@ All 7 migrations below have been applied directly to the connected Mizan Supabas
 | `202612161107...` | `0007_mizan_preprod_integrity_hardening` | Immutability `BEFORE UPDATE` triggers on `accounts`, `journal_entries`, `debts`; archived-account posting guards; initial debt reversal reconciliation & active-payment block |
 | `202612161131...` | `0008_mizan_edit_journal_entry_rpc` | Atomic `edit_journal_entry` RPC (reverses original + posts replacement + preserves attachments) and `attachments_update_own` RLS policy |
 | `202612161142...` | `0009_mizan_multi_account_loans_and_projects` | `debt_allocations`, `projects`, `journal_entries.project_id` (expense-only check), `create_multi_account_loan`, `record_split_debt_payment`, `get_projects_summary`, `get_project_cost_report`, optional `p_project_id` on `post_expense` & `edit_journal_entry` |
+| `202612170827...` | `0010_mizan_user_logo_preference` | Added `logo_key` column to `user_preferences` (default `'classic_scale'`) to persist preset app logo selection |
 
 To pull the full declarative DDL snapshot with Supabase CLI on any workstation:
 ```bash

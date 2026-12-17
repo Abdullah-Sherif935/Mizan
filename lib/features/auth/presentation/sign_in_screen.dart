@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../shared/widgets/mizan_brand.dart';
 import '../../settings/presentation/preferences_controller.dart';
 import '../data/auth_repository.dart';
 
@@ -141,19 +142,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     children: [
                       Row(
                         children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [AppColors.primary, AppColors.primaryLight],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: const Icon(Icons.balance, color: Colors.white, size: 24),
-                          ),
+                          const MizanLogoBadge(size: 44),
                           const SizedBox(width: 12),
                           Text(
                             l10n.t('app_name'),
@@ -189,7 +178,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ),
                   ),
                   const SizedBox(height: 28),
-                  Card(
+                  MizanFadeSlide(
+                    delayMs: 60,
+                    offsetY: 16,
+                    child: Card(
                     child: Padding(
                       padding: const EdgeInsets.all(20),
                       child: Column(
@@ -343,6 +335,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         ],
                       ),
                     ),
+                  ),
                   ),
                 ],
               ),

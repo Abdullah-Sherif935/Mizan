@@ -103,14 +103,20 @@ class AmountText extends ConsumerWidget {
         ? '••••••'
         : money.format(locale: prefs.localeCode, signed: signed);
 
-    return Text(
-      text,
-      maxLines: maxLines,
-      overflow: TextOverflow.ellipsis,
-      style: (style ?? Theme.of(context).textTheme.titleMedium)?.copyWith(
-        color: resolvedColor,
-        fontFeatures: const [FontFeature.tabularFigures()],
-        fontWeight: style?.fontWeight ?? FontWeight.w700,
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: Text(
+        text,
+        key: ValueKey(text),
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+        style: (style ?? Theme.of(context).textTheme.titleMedium)?.copyWith(
+          color: resolvedColor,
+          fontFeatures: const [FontFeature.tabularFigures()],
+          fontWeight: style?.fontWeight ?? FontWeight.w700,
+        ),
       ),
     );
   }
