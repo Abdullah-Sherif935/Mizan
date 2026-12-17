@@ -108,16 +108,17 @@ jobs:
       - name: Publish GitHub Release with direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.3
-          name: Mizan v1.0.3 (Android APK)
+          tag_name: v1.0.4
+          name: Mizan v1.0.4 (Android APK)
           make_latest: true
           body: |
-            ## Mizan v1.0.3 — Personal Finance Management App (Android)
+            ## Mizan v1.0.4 — Personal Finance Management App (Android)
 
             Download **`Mizan.apk`** below to install or update Mizan seamlessly on Android (Android 6.0+ / API 23+).
 
-            ### What's New in v1.0.3
-            - **Quick Add Category inside Add/Edit Transaction**: Tap the `+` button next to Category (or `+ Add Category` inside the dropdown) to create and auto-select a new Income/Expense category on the fly without leaving your transaction.
-            - **Native In-App Google Sign-In & Persistent Release Signing**: Updates cleanly on top of v1.0.2.
+            ### What's New in v1.0.4
+            - **Fixed Bottom Sheet Overlay**: All bottom sheets (Add/Edit Account, Add Debt, Filters, Budgets, Categories, Recurring, Goals, and Transactions) now open on the root navigator cleanly above the Floating Action Button and Bottom Navigation Bar — nothing is ever hidden or obscured.
+            - **Quick Add Category inside Add/Edit Transaction**: Create and auto-select new categories inline without leaving the transaction screen.
+            - **Improved Arabic Localization & Projects List Padding**.
           files: |
             build/app/outputs/flutter-apk/Mizan.apk

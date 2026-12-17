@@ -62,6 +62,7 @@ class AccountDetailScreen extends ConsumerWidget {
                 onPressed: () async {
                   final updated = await showModalBottomSheet<bool>(
                     context: context,
+                    useRootNavigator: true,
                     isScrollControlled: true,
                     useSafeArea: true,
                     builder: (_) => AccountFormSheet(existing: account),
@@ -102,6 +103,7 @@ class AccountDetailScreen extends ConsumerWidget {
             onPressed: () async {
               await showModalBottomSheet<void>(
                 context: context,
+                useRootNavigator: true,
                 isScrollControlled: true,
                 useSafeArea: true,
                 builder: (_) => AddTransactionSheet(preselectedAccountId: account.id),
@@ -198,6 +200,7 @@ class AccountDetailScreen extends ConsumerWidget {
                             onTap: () async {
                               await showModalBottomSheet<void>(
                                 context: context,
+                                useRootNavigator: true,
                                 isScrollControlled: true,
                                 useSafeArea: true,
                                 builder: (_) => TransactionDetailSheet(transaction: t),

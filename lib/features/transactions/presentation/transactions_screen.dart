@@ -146,6 +146,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
@@ -471,6 +472,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           onAction: () async {
                             await showModalBottomSheet<void>(
                               context: context,
+                              useRootNavigator: true,
                               isScrollControlled: true,
                               useSafeArea: true,
                               builder: (_) => const AddTransactionSheet(),

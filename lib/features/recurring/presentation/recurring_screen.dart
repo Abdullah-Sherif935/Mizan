@@ -33,6 +33,7 @@ class RecurringScreen extends ConsumerWidget {
 
       await showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (ctx) => StatefulBuilder(

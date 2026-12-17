@@ -202,8 +202,12 @@ class _AccountFormSheetState extends ConsumerState<AccountFormSheet> {
                   decoration: InputDecoration(
                     labelText: l10n.t('opening_balance'),
                     helperText: _type == FinancialAccountType.creditCard
-                        ? 'Enter negative value if you currently owe a balance (e.g. -2500)'
-                        : 'Supports positive or negative (overdraft) starting balance',
+                        ? (l10n.isArabic
+                            ? 'أدخل قيمة سالبة إذا كان عليك رصيد مستحق حالياً (مثال: -2500)'
+                            : 'Enter negative value if you currently owe a balance (e.g. -2500)')
+                        : (l10n.isArabic
+                            ? 'يدعم الرصيد الافتتاحي الموجب أو السالب (السحب على المكشوف)'
+                            : 'Supports positive or negative (overdraft) starting balance'),
                   ),
                   validator: (v) {
                     if (v == null || v.trim().isEmpty) return null;

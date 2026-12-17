@@ -20,6 +20,7 @@ class AccountsScreen extends ConsumerWidget {
     void openCreate() {
       showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) => const AccountFormSheet(),

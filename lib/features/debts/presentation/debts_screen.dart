@@ -43,6 +43,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> with SingleTickerProv
     void openCreate() {
       showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) => DebtFormSheet(
