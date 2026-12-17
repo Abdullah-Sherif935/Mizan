@@ -124,4 +124,58 @@ void main() {
     expect(pdfBytes.length, greaterThan(10000));
     expect(String.fromCharCodes(pdfBytes.take(4)), '%PDF');
   });
+
+  test('Transactions Statement PDF generates formatted Arabic RTL & English LTR PDF', () async {
+    final txns = [
+      TransactionRecord(
+        id: 't1',
+        userId: 'u1',
+        entryType: JournalEntryType.income,
+        status: JournalEntryStatus.posted,
+        entryDate: DateTime.utc(2026, 12, 1),
+        currencyCode: 'EGP',
+        amount: Money.parse('15000', currencyCode: 'EGP'),
+        feeAmount: Money.zero(currencyCode: 'EGP'),
+        description: 'الراتب الشهري',
+        accountName: 'Salary Bank',
+        categoryName: 'Salary',
+        categoryNameAr: 'الراتب',
+      ),
+      TransactionRecord(
+        id: 't2',
+        userId: 'u1',
+        entryType: JournalEntryType.expense,
+        status: JournalEntryStatus.posted,
+        entryDate: DateTime.utc(2026, 12, 5),
+        currencyCode: 'EGP',
+        amount: Money.parse('5000', currencyCode: 'EGP'),
+        feeAmount: Money.zero(currencyCode: 'EGP'),
+        description: 'سيراميك الشقة',
+        accountName: 'Salary Bank',
+        categoryName: 'Housing & Rent',
+        categoryNameAr: 'سكن وإيجار',
+        projectName: 'Apartment Finishing',
+      ),
+    ];
+
+    final pdfAr = await service.buildTransactionsStatementPdf(
+      transactions: txns,
+      filterSummary: 'ديسمبر 2026',
+      isArabic: true,
+      regularFontOverride: regularFont,
+      boldFontOverride: boldFont,
+    );
+    final pdfEn = await service.buildTransactionsStatementPdf(
+      transactions: txns,
+      filterSummary: 'December 2026',
+      isArabic: false,
+      regularFontOverride: regularFont,
+      boldFontOverride: boldFont,
+    );
+
+    expect(pdfAr.length, greaterThan(10000));
+    expect(String.fromCharCodes(pdfAr.take(4)), '%PDF');
+    expect(pdfEn.length, greaterThan(10000));
+    expect(String.fromCharCodes(pdfEn.take(4)), '%PDF');
+  });
 }

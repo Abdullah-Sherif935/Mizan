@@ -8,6 +8,8 @@ import 'package:printing/printing.dart';
 import '../../accounts/domain/account_model.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../transactions/domain/transaction_model.dart';
+import '../../../domain/financial_engine/ledger_models.dart';
+import '../../../domain/financial_engine/money.dart';
 
 class ExportService {
   const ExportService();
@@ -249,6 +251,233 @@ class ExportService {
     await Printing.sharePdf(
       bytes: bytes,
       filename: 'mizan_report_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf',
+    );
+  }
+
+  /// Generates a formatted, print-ready Transactions Statement PDF (English LTR or Arabic RTL)
+  /// with embedded Unicode TrueType fonts, summary totals per currency, alternating row shading,
+  /// and page numbering.
+  Future<Uint8List> buildTransactionsStatementPdf({
+    required List<TransactionRecord> transactions,
+    required String filterSummary,
+    bool isArabic = false,
+    ByteData? regularFontOverride,
+    ByteData? boldFontOverride,
+  }) async {
+    final fonts = await _loadUnicodeFonts(
+      regularFontOverride: regularFontOverride,
+      boldFontOverride: boldFontOverride,
+    );
+
+    final theme = pw.ThemeData.withFont(
+      base: fonts.regular,
+      bold: fonts.bold,
+      italic: fonts.regular,
+      boldItalic: fonts.bold,
+    );
+
+    final localeCode = isArabic ? 'ar' : 'en';
+    final textDir = isArabic ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+
+    // Aggregate posted income & expenses strictly per currency (never mixing currencies)
+    final currencies = transactions.map((t) => t.currencyCode).toSet().toList()..sort();
+    final summaryRows = <List<String>>[];
+    for (final cur in currencies) {
+      var inc = Money.zero(currencyCode: cur);
+      var exp = Money.zero(currencyCode: cur);
+      var count = 0;
+      for (final t in transactions) {
+        if (t.currencyCode != cur || t.isReversed) continue;
+        count++;
+        if (t.entryType == JournalEntryType.income) {
+          inc = inc + t.amount;
+        } else if (t.entryType == JournalEntryType.expense) {
+          exp = exp + t.amount;
+        } else if (t.entryType == JournalEntryType.transfer && t.feeAmount.isPositive) {
+          exp = exp + t.feeAmount;
+        }
+      }
+      final net = inc - exp;
+      summaryRows.add([
+        cur,
+        '$count',
+        inc.format(locale: localeCode),
+        exp.format(locale: localeCode),
+        net.format(locale: localeCode, signed: true),
+      ]);
+    }
+
+    String typeLabel(JournalEntryType type) {
+      if (!isArabic) {
+        return switch (type) {
+          JournalEntryType.income => 'Income',
+          JournalEntryType.expense => 'Expense',
+          JournalEntryType.transfer => 'Transfer',
+          JournalEntryType.adjustment => 'Adjustment',
+          JournalEntryType.openingBalance => 'Opening Balance',
+          JournalEntryType.debtLent => 'Debt Lent',
+          JournalEntryType.debtBorrowed => 'Loan Received',
+          JournalEntryType.debtRepayment => 'Debt Repayment',
+          JournalEntryType.debtCollection => 'Debt Collection',
+          JournalEntryType.reversal => 'Reversal',
+        };
+      }
+      return switch (type) {
+        JournalEntryType.income => 'دخل',
+        JournalEntryType.expense => 'مصروف',
+        JournalEntryType.transfer => 'تحويل',
+        JournalEntryType.adjustment => 'تسوية',
+        JournalEntryType.openingBalance => 'رصيد افتتاحي',
+        JournalEntryType.debtLent => 'إقراض',
+        JournalEntryType.debtBorrowed => 'قرض مُستلَم',
+        JournalEntryType.debtRepayment => 'سداد دين',
+        JournalEntryType.debtCollection => 'تحصيل دين',
+        JournalEntryType.reversal => 'عكس قيد',
+      };
+    }
+
+    final doc = pw.Document(theme: theme);
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        textDirection: textDir,
+        margin: const pw.EdgeInsets.all(26),
+        header: (context) => pw.Column(
+          crossAxisAlignment:
+              isArabic ? pw.CrossAxisAlignment.end : pw.CrossAxisAlignment.start,
+          children: [
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Column(
+                  crossAxisAlignment:
+                      isArabic ? pw.CrossAxisAlignment.end : pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      isArabic ? 'كشف حساب المعاملات — ميزان' : 'MIZAN — TRANSACTIONS STATEMENT',
+                      style: pw.TextStyle(
+                        fontSize: 16,
+                        fontWeight: pw.FontWeight.bold,
+                        color: PdfColors.teal800,
+                      ),
+                    ),
+                    pw.Text(
+                      filterSummary,
+                      style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700),
+                    ),
+                  ],
+                ),
+                pw.Text(
+                  DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now()),
+                  style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 6),
+            pw.Divider(color: PdfColors.teal700, thickness: 1.2),
+            pw.SizedBox(height: 8),
+          ],
+        ),
+        footer: (context) => pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(
+              isArabic ? 'تم التصدير من تطبيق ميزان للإدارة المالية' : 'Generated by Mizan Personal Finance',
+              style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey600),
+            ),
+            pw.Text(
+              '${isArabic ? 'صفحة' : 'Page'} ${context.pageNumber} / ${context.pagesCount}',
+              style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey600),
+            ),
+          ],
+        ),
+        build: (context) => [
+          if (summaryRows.isNotEmpty) ...[
+            pw.Text(
+              isArabic ? 'ملخص المعاملات' : 'Statement Summary',
+              style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 6),
+            pw.TableHelper.fromTextArray(
+              headers: isArabic
+                  ? ['العملة', 'العدد', 'إجمالي الدخل', 'إجمالي المصروفات', 'صافي التدفق']
+                  : ['Currency', 'Count', 'Total Income', 'Total Expenses', 'Net Cash Flow'],
+              headerStyle: pw.TextStyle(
+                fontSize: 9.5,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.white,
+              ),
+              headerDecoration: const pw.BoxDecoration(color: PdfColors.teal700),
+              cellStyle: const pw.TextStyle(fontSize: 9.5),
+              cellAlignment: isArabic ? pw.Alignment.centerRight : pw.Alignment.centerLeft,
+              oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+              data: summaryRows,
+            ),
+            pw.SizedBox(height: 16),
+          ],
+          pw.Text(
+            isArabic
+                ? 'سجل المعاملات التفصيلي (${transactions.length})'
+                : 'Transaction Details (${transactions.length})',
+            style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          pw.TableHelper.fromTextArray(
+            headers: isArabic
+                ? ['التاريخ', 'النوع', 'الحساب', 'التصنيف / المشروع', 'الوصف', 'المبلغ']
+                : ['Date', 'Type', 'Account', 'Category / Project', 'Description', 'Amount'],
+            headerStyle: pw.TextStyle(
+              fontSize: 9,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColors.white,
+            ),
+            headerDecoration: const pw.BoxDecoration(color: PdfColors.teal800),
+            cellStyle: const pw.TextStyle(fontSize: 8.8),
+            cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+            cellAlignment: isArabic ? pw.Alignment.centerRight : pw.Alignment.centerLeft,
+            oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+            data: transactions.map((t) {
+              final accountLabel = t.counterpartyAccountName != null
+                  ? '${t.accountName ?? '-'} -> ${t.counterpartyAccountName}'
+                  : (t.accountName ?? '-');
+              final catName = (isArabic && t.categoryNameAr != null && t.categoryNameAr!.isNotEmpty)
+                  ? t.categoryNameAr!
+                  : (t.categoryName ?? '-');
+              final catProj = t.projectName != null ? '$catName (${t.projectName})' : catName;
+              final desc = t.description.isEmpty ? '-' : t.description;
+              final amtText = t.feeAmount.isPositive
+                  ? '${t.amount.format(locale: localeCode)} (+${t.feeAmount.format(locale: localeCode)})'
+                  : t.amount.format(locale: localeCode);
+
+              return [
+                DateFormat('yyyy-MM-dd').format(t.entryDate.toLocal()),
+                typeLabel(t.entryType),
+                accountLabel,
+                catProj,
+                desc,
+                amtText,
+              ];
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+    return doc.save();
+  }
+
+  Future<void> shareTransactionsPdf({
+    required List<TransactionRecord> transactions,
+    required String filterSummary,
+    bool isArabic = false,
+  }) async {
+    final bytes = await buildTransactionsStatementPdf(
+      transactions: transactions,
+      filterSummary: filterSummary,
+      isArabic: isArabic,
+    );
+    await Printing.sharePdf(
+      bytes: bytes,
+      filename: 'mizan_transactions_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf',
     );
   }
 }

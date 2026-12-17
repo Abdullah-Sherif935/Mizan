@@ -326,9 +326,25 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         title: Text(l10n.t('transactions_title')),
         actions: [
           IconButton(
-            tooltip: l10n.t('export_csv'),
-            onPressed: _items.isEmpty ? null : () => const ExportService().shareCsv(_items),
-            icon: const Icon(Icons.download_outlined),
+            tooltip: l10n.t('export_pdf'),
+            onPressed: _items.isEmpty
+                ? null
+                : () {
+                    final periodText = _filter.startDate != null && _filter.endDate != null
+                        ? '${DateFormat('yyyy-MM-dd').format(_filter.startDate!)} - ${DateFormat('yyyy-MM-dd').format(_filter.endDate!)}'
+                        : (_filter.year != null && _filter.month != null
+                            ? DateFormat.yMMMM(l10n.locale.languageCode)
+                                .format(DateTime(_filter.year!, _filter.month!))
+                            : (_filter.year != null
+                                ? '${_filter.year}'
+                                : (l10n.isArabic ? 'كل الفترات' : 'All Periods')));
+                    const ExportService().shareTransactionsPdf(
+                      transactions: _items,
+                      filterSummary: periodText,
+                      isArabic: l10n.isArabic,
+                    );
+                  },
+            icon: const Icon(Icons.picture_as_pdf_outlined),
           ),
           IconButton(
             tooltip: l10n.t('filters'),
