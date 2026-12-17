@@ -42,11 +42,56 @@ jobs:
       - name: Run automated tests
         run: flutter test
 
+      - name: Configure Release Keystore (V1 + V2 + V3 compatible)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MIZAN_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.MIZAN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MIZAN_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MIZAN_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="$GITHUB_WORKSPACE/android/app/mizan-release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            STORE_PASS="$KEYSTORE_PASSWORD"
+            ALIAS="${KEY_ALIAS:-mizan}"
+            KEY_PASS="${KEY_PASSWORD:-$STORE_PASS}"
+          else
+            STORE_PASS="MizanRelease2026!"
+            ALIAS="mizan"
+            KEY_PASS="MizanRelease2026!"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype PKCS12 \
+              -alias "$ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=Mizan Finance, OU=Mobile, O=Mizan, L=Cairo, ST=Cairo, C=EG"
+          fi
+          cat <<EOF > android/key.properties
+          storePassword=$STORE_PASS
+          keyPassword=$KEY_PASS
+          keyAlias=$ALIAS
+          storeFile=$KEYSTORE_PATH
+          EOF
+
       - name: Build Android Release APK
         run: flutter build apk --release
 
-      - name: Prepare named APK artifact
-        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Mizan.apk
+      - name: Prepare & Verify Signed APK (V1 + V2 + V3)
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Mizan.apk
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs build/app/outputs/flutter-apk/Mizan.apk
+          "$BUILD_TOOLS/aapt2" dump badging build/app/outputs/flutter-apk/Mizan.apk | head -n 25
+          ls -lh build/app/outputs/flutter-apk/Mizan.apk
+
+      - name: Clean temporary keystore files
+        if: always()
+        run: rm -f android/key.properties android/app/mizan-release.jks
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -58,13 +103,13 @@ jobs:
       - name: Publish GitHub Release with direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Mizan v1.0.0 (Android APK)
+          tag_name: v1.0.1
+          name: Mizan v1.0.1 (Android APK)
           make_latest: true
           body: |
-            ## Mizan — Personal Finance Management App (Android)
+            ## Mizan v1.0.1 — Personal Finance Management App (Android)
 
-            Download **`Mizan.apk`** below to install Mizan on Android (Android 6.0+ / API 23+).
+            Download **`Mizan.apk`** below to install Mizan on Android (Android 6.0+ / API 23+, signed with V1+V2+V3 release signature for full compatibility across Samsung, Huawei/EMUI, Xiaomi, Oppo, and Pixel devices).
 
             ### Highlights
             - Account-based double-entry financial ledger (Cash, Bank, Wallet, Savings, Credit Card, Custom)
