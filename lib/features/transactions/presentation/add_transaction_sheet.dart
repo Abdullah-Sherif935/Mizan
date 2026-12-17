@@ -349,7 +349,9 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
           final eligibleProjects = (activeProjectsAsync.asData?.value ?? [])
               .where((p) => p.currencyCode == activeAcc.currencyCode)
               .toList();
-          if (_projectId != null && !eligibleProjects.any((p) => p.id == _projectId)) {
+          if (activeProjectsAsync.hasValue &&
+              _projectId != null &&
+              !eligibleProjects.any((p) => p.id == _projectId)) {
             _projectId = null;
           }
 
