@@ -13,7 +13,7 @@ class UserPreferences {
     this.hideBalances = false,
     this.biometricLockEnabled = false,
     this.budgetAlertThresholdPct = 80,
-    this.logoKey = 'classic_scale',
+    this.logoKey = 'official_mizan',
   });
 
   final ThemeMode themeMode;
@@ -76,7 +76,7 @@ class UserPreferences {
       hideBalances: (map['hide_balances'] as bool?) ?? false,
       biometricLockEnabled: (map['biometric_lock_enabled'] as bool?) ?? false,
       budgetAlertThresholdPct: (num.tryParse('${map['budget_alert_threshold_pct']}') ?? 80).round(),
-      logoKey: (map['logo_key'] as String?) ?? 'classic_scale',
+      logoKey: (map['logo_key'] as String?) ?? 'official_mizan',
     );
   }
 }
@@ -105,7 +105,7 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
       defaultCurrency: prefs.getString(_kCurrency) ?? 'EGP',
       hideBalances: prefs.getBool(_kHide) ?? false,
       biometricLockEnabled: prefs.getBool(_kBio) ?? false,
-      logoKey: prefs.getString(_kLogo) ?? 'classic_scale',
+      logoKey: prefs.getString(_kLogo) ?? 'official_mizan',
     );
     state = local;
 

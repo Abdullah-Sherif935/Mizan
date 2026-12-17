@@ -140,19 +140,36 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          const MizanLogoBadge(size: 44),
-                          const SizedBox(width: 12),
-                          Text(
-                            l10n.t('app_name'),
-                            style: theme.textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.5,
-                            ),
+                      if (prefs.logoKey == 'official_mizan')
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: theme.brightness == Brightness.dark
+                                ? Colors.white.withValues(alpha: 0.94)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                        ],
-                      ),
+                          child: Image.asset(
+                            'assets/images/mizan_logo_full.png',
+                            height: 44,
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.high,
+                          ),
+                        )
+                      else
+                        Row(
+                          children: [
+                            const MizanLogoBadge(size: 44),
+                            const SizedBox(width: 12),
+                            Text(
+                              l10n.t('app_name'),
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                          ],
+                        ),
                       SegmentedButton<String>(
                         segments: const [
                           ButtonSegment(value: 'en', label: Text('EN')),

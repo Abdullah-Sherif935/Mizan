@@ -55,6 +55,8 @@ flutter:
   assets:
     - assets/fonts/Amiri-Regular.ttf
     - assets/fonts/Amiri-Bold.ttf
+    - assets/images/mizan_logo_icon.png
+    - assets/images/mizan_logo_full.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

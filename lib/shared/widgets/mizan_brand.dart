@@ -13,6 +13,7 @@ class MizanLogoPreset {
     required this.icon,
     required this.gradient,
     this.iconColor = Colors.white,
+    this.assetPath,
   });
 
   final String key;
@@ -21,15 +22,24 @@ class MizanLogoPreset {
   final IconData icon;
   final List<Color> gradient;
   final Color iconColor;
+  final String? assetPath;
 
   String localizedName(bool isArabic) => isArabic ? nameAr : nameEn;
 }
 
-/// 8 pre-designed fintech logos users can choose from in Settings.
+/// Curated logos users can choose from in Settings (led by the Official Mizan brand emblem).
 class MizanLogoCatalog {
   const MizanLogoCatalog._();
 
   static const List<MizanLogoPreset> presets = [
+    MizanLogoPreset(
+      key: 'official_mizan',
+      nameEn: 'Official Mizan',
+      nameAr: 'ميزان الرسمي',
+      icon: Icons.balance_rounded,
+      gradient: [Color(0xFFFFFFFF), Color(0xFFF0FDF4)],
+      assetPath: 'assets/images/mizan_logo_icon.png',
+    ),
     MizanLogoPreset(
       key: 'classic_scale',
       nameEn: 'Classic Mizan',
@@ -125,26 +135,48 @@ class MizanLogoBadge extends ConsumerWidget {
         key: ValueKey(preset.key),
         width: size,
         height: size,
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: preset.gradient,
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          gradient: preset.assetPath != null
+              ? null
+              : LinearGradient(
+                  colors: preset.gradient,
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+          color: preset.assetPath != null ? Colors.white : null,
           borderRadius: BorderRadius.circular(size * 0.3),
+          border: preset.assetPath != null
+              ? Border.all(
+                  color: const Color(0xFF0F766E).withValues(alpha: 0.18),
+                  width: 1,
+                )
+              : null,
           boxShadow: [
             BoxShadow(
-              color: preset.gradient.first.withValues(alpha: 0.34),
+              color: (preset.assetPath != null
+                      ? const Color(0xFF0F766E)
+                      : preset.gradient.first)
+                  .withValues(alpha: 0.28),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
           ],
         ),
-        child: Icon(
-          preset.icon,
-          color: preset.iconColor,
-          size: size * 0.56,
-        ),
+        child: preset.assetPath != null
+            ? Padding(
+                padding: EdgeInsets.all(size * 0.06),
+                child: Image.asset(
+                  preset.assetPath!,
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.high,
+                ),
+              )
+            : Icon(
+                preset.icon,
+                color: preset.iconColor,
+                size: size * 0.56,
+              ),
       ),
     );
   }
