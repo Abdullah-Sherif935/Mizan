@@ -54,6 +54,10 @@ class AuthRepository {
       await _client.auth.signInWithOAuth(
         OAuthProvider.google,
         redirectTo: Uri.base.origin,
+        queryParams: const {
+          'access_type': 'offline',
+          'prompt': 'select_account',
+        },
       );
       return;
     }
@@ -90,6 +94,9 @@ class AuthRepository {
       OAuthProvider.google,
       redirectTo: AppConfig.oauthRedirectUrl,
       authScreenLaunchMode: LaunchMode.externalApplication,
+      queryParams: const {
+        'prompt': 'select_account',
+      },
     );
   }
 
@@ -144,6 +151,9 @@ class AuthRepository {
       }
       if (msg.contains('rate limit') || msg.contains('too many')) {
         return 'Too many attempts. Please wait a moment and try again.';
+      }
+      if (msg.contains('provider is not enabled') || msg.contains('unsupported provider')) {
+        return 'Google Sign-In is not yet enabled on Supabase Auth. Enable the Google provider in Supabase Dashboard first.';
       }
       return error.message;
     }
