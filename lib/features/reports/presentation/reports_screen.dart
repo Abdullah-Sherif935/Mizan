@@ -136,7 +136,9 @@ class ReportsScreen extends ConsumerWidget {
                   itemBuilder: (_, i) {
                     final item = items[i];
                     return MizanCard(
-                      onTap: () => context.push(item.route),
+                      onTap: () => item.route == '/projects'
+                          ? context.go(item.route)
+                          : context.push(item.route),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,

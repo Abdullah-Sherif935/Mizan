@@ -202,7 +202,7 @@ class SettingsScreen extends ConsumerWidget {
                   leading: const Icon(Icons.architecture_outlined),
                   title: Text(l10n.t('projects_title')),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push('/projects'),
+                  onTap: () => context.go('/projects'),
                 ),
                 const Divider(height: 1),
                 ListTile(

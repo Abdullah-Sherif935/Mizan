@@ -44,6 +44,11 @@ class MizanShellScaffold extends ConsumerWidget {
         label: l10n.t('nav_debts')
       ),
       (
+        icon: Icons.architecture_outlined,
+        selected: Icons.architecture_rounded,
+        label: l10n.t('projects')
+      ),
+      (
         icon: Icons.bar_chart_outlined,
         selected: Icons.bar_chart_rounded,
         label: l10n.t('nav_reports')
