@@ -114,6 +114,16 @@ class AppTheme {
         indicatorColor: colorScheme.primary.withValues(alpha: 0.14),
         elevation: 0,
         height: 68,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return baseText.labelSmall?.copyWith(
+            fontSize: 10.2,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected
+                ? colorScheme.primary
+                : (isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
+          );
+        }),
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: surfaceColor,
