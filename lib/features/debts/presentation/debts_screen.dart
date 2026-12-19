@@ -249,6 +249,68 @@ class _DebtList extends ConsumerWidget {
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
+                  if (d.status != DebtStatus.cancelled) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        if (d.status != DebtStatus.settled) ...[
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 38),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              ),
+                              onPressed: () {
+                                showModalBottomSheet<void>(
+                                  context: context,
+                                  useRootNavigator: true,
+                                  isScrollControlled: true,
+                                  useSafeArea: true,
+                                  builder: (_) => DebtPaymentSheet(
+                                    debt: d,
+                                    initialMode: DebtSheetMode.payment,
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.payments_outlined, size: 16),
+                              label: Text(
+                                l10n.t('record_payment'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 38),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            ),
+                            onPressed: () {
+                              showModalBottomSheet<void>(
+                                context: context,
+                                useRootNavigator: true,
+                                isScrollControlled: true,
+                                useSafeArea: true,
+                                builder: (_) => DebtPaymentSheet(
+                                  debt: d,
+                                  initialMode: DebtSheetMode.addMore,
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.add_rounded, size: 17),
+                            label: Text(
+                              l10n.t('add_to_debt_short'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

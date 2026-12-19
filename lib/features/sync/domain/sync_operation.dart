@@ -25,6 +25,7 @@ enum SyncOpType {
   postAdjustment('post_adjustment'),
   createDebt('create_debt'),
   createMultiAccountLoan('create_multi_account_loan'),
+  addToDebt('add_to_debt'),
   recordDebtPayment('record_debt_payment'),
   recordSplitDebtPayment('record_split_debt_payment');
 

@@ -163,6 +163,8 @@ class SyncEngine {
         return 'create_debt_entry';
       case SyncOpType.createMultiAccountLoan:
         return 'create_multi_account_loan';
+      case SyncOpType.addToDebt:
+        return 'add_to_debt';
       case SyncOpType.recordDebtPayment:
         return 'record_debt_payment';
       case SyncOpType.recordSplitDebtPayment:
@@ -181,6 +183,7 @@ class SyncEngine {
         lower.contains('immutable') ||
         lower.contains('already been reversed') ||
         lower.contains('cannot record payment') ||
+        lower.contains('cannot add amount') ||
         lower.contains('double-entry violation') ||
         code == '23503' || // FK violation
         code == '23514'; // Check constraint violation

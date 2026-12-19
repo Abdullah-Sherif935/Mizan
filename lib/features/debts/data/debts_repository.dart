@@ -242,6 +242,27 @@ class DebtsRepository {
     );
   }
 
+  /// Atomically adds a new borrowed or lent amount onto an existing debt record
+  /// (supports 1 or multiple accounts in a single balanced double-entry journal entry).
+  Future<SyncOperation> addToDebt({
+    required String userId,
+    required String debtId,
+    required List<DebtAllocationInput> allocations,
+    required DateTime entryDate,
+    String? notes,
+  }) {
+    return _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.addToDebt,
+      rpcParams: {
+        'p_debt_id': debtId,
+        'p_allocations': allocations.map((a) => a.toRpcMap()).toList(),
+        'p_entry_date': entryDate.toUtc().toIso8601String(),
+        'p_notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+      },
+    );
+  }
+
   /// Atomic multi-account split repayment or collection against an existing debt.
   Future<SyncOperation> recordSplitPayment({
     required String userId,

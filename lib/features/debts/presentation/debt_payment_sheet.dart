@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../accounts/data/accounts_repository.dart';
@@ -21,16 +22,25 @@ final _debtAllocationsProvider =
   return ref.watch(debtsRepositoryProvider).fetchAllocations(debtId);
 });
 
+enum DebtSheetMode { payment, addMore }
+
 class _SplitLeg {
-  _SplitLeg({this.accountId, String amount = ''}) : amountCtrl = TextEditingController(text: amount);
+  _SplitLeg({this.accountId, String amount = ''})
+      : amountCtrl = TextEditingController(text: amount);
   String? accountId;
   final TextEditingController amountCtrl;
   void dispose() => amountCtrl.dispose();
 }
 
 class DebtPaymentSheet extends ConsumerStatefulWidget {
-  const DebtPaymentSheet({super.key, required this.debt});
+  const DebtPaymentSheet({
+    super.key,
+    required this.debt,
+    this.initialMode,
+  });
+
   final DebtRecord debt;
+  final DebtSheetMode? initialMode;
 
   @override
   ConsumerState<DebtPaymentSheet> createState() => _DebtPaymentSheetState();
@@ -40,18 +50,44 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
   final _formKey = GlobalKey<FormState>();
   final _amountCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  late DebtSheetMode _mode;
   String? _accountId;
+  DateTime _entryDate = DateTime.now();
   bool _splitMode = false;
   final List<_SplitLeg> _splitLegs = [];
   bool _saving = false;
   String? _error;
 
+  bool get _canPay =>
+      widget.debt.status != DebtStatus.settled && widget.debt.status != DebtStatus.cancelled;
+  bool get _canAddMore => widget.debt.status != DebtStatus.cancelled;
+
   @override
   void initState() {
     super.initState();
-    _amountCtrl.text = widget.debt.remainingAmount.amount.toStringAsFixed(2);
+    _mode = widget.initialMode ?? (_canPay ? DebtSheetMode.payment : DebtSheetMode.addMore);
+    if (_mode == DebtSheetMode.payment && !_canPay) {
+      _mode = DebtSheetMode.addMore;
+    }
+    if (_mode == DebtSheetMode.payment && widget.debt.remainingAmount.isPositive) {
+      _amountCtrl.text = widget.debt.remainingAmount.amount.toStringAsFixed(2);
+    }
     _accountId = widget.debt.accountId;
     _addSplitLeg();
+  }
+
+  void _switchMode(DebtSheetMode next) {
+    if (_mode == next) return;
+    setState(() {
+      _mode = next;
+      _error = null;
+      _splitMode = false;
+      if (next == DebtSheetMode.payment && widget.debt.remainingAmount.isPositive) {
+        _amountCtrl.text = widget.debt.remainingAmount.amount.toStringAsFixed(2);
+      } else {
+        _amountCtrl.clear();
+      }
+    });
   }
 
   void _addSplitLeg({String? accId}) {
@@ -93,44 +129,82 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
 
     try {
       final repo = ref.read(debtsRepositoryProvider);
-      if (_splitMode) {
+
+      if (_mode == DebtSheetMode.addMore) {
         final legs = <DebtAllocationInput>[];
-        var total = Money.zero(currencyCode: widget.debt.currencyCode);
-        for (final l in _splitLegs) {
-          if (l.accountId == null) throw Exception('Select an account for every payment line.');
-          final amt = Money.parse(l.amountCtrl.text, currencyCode: widget.debt.currencyCode);
-          if (!amt.isPositive) throw Exception('All split amounts must be positive.');
-          total = total + amt;
-          legs.add(DebtAllocationInput(accountId: l.accountId!, amount: amt, note: _notesCtrl.text));
+        if (_splitMode) {
+          for (final l in _splitLegs) {
+            if (l.accountId == null) throw Exception('Select an account for every line.');
+            final amt = Money.parse(l.amountCtrl.text, currencyCode: widget.debt.currencyCode);
+            if (!amt.isPositive) throw Exception('All amounts must be positive.');
+            legs.add(DebtAllocationInput(
+              accountId: l.accountId!,
+              amount: amt,
+              note: _notesCtrl.text,
+            ));
+          }
+        } else {
+          if (_accountId == null) throw Exception('Select an account.');
+          final amt = Money.parse(_amountCtrl.text, currencyCode: widget.debt.currencyCode);
+          if (!amt.isPositive) throw Exception('Amount must be positive.');
+          legs.add(DebtAllocationInput(
+            accountId: _accountId!,
+            amount: amt,
+            note: _notesCtrl.text,
+          ));
         }
-        if (total > widget.debt.remainingAmount) {
-          throw Exception(
-            'Payment total (${total.format()}) exceeds remaining balance (${widget.debt.remainingAmount.format()}).',
-          );
-        }
-        await repo.recordSplitPayment(
+
+        await repo.addToDebt(
           userId: user.id,
           debtId: widget.debt.id,
           allocations: legs,
-          paymentDate: DateTime.now(),
+          entryDate: _entryDate,
           notes: _notesCtrl.text,
         );
       } else {
-        if (_accountId == null) throw Exception('Select an account.');
-        final amount = Money.parse(_amountCtrl.text, currencyCode: widget.debt.currencyCode);
-        if (amount > widget.debt.remainingAmount) {
-          throw Exception(
-            'Payment exceeds remaining balance (${widget.debt.remainingAmount.format()}).',
+        if (_splitMode) {
+          final legs = <DebtAllocationInput>[];
+          var total = Money.zero(currencyCode: widget.debt.currencyCode);
+          for (final l in _splitLegs) {
+            if (l.accountId == null) throw Exception('Select an account for every payment line.');
+            final amt = Money.parse(l.amountCtrl.text, currencyCode: widget.debt.currencyCode);
+            if (!amt.isPositive) throw Exception('All split amounts must be positive.');
+            total = total + amt;
+            legs.add(DebtAllocationInput(
+              accountId: l.accountId!,
+              amount: amt,
+              note: _notesCtrl.text,
+            ));
+          }
+          if (total > widget.debt.remainingAmount) {
+            throw Exception(
+              'Payment total (${total.format()}) exceeds remaining balance (${widget.debt.remainingAmount.format()}).',
+            );
+          }
+          await repo.recordSplitPayment(
+            userId: user.id,
+            debtId: widget.debt.id,
+            allocations: legs,
+            paymentDate: _entryDate,
+            notes: _notesCtrl.text,
+          );
+        } else {
+          if (_accountId == null) throw Exception('Select an account.');
+          final amount = Money.parse(_amountCtrl.text, currencyCode: widget.debt.currencyCode);
+          if (amount > widget.debt.remainingAmount) {
+            throw Exception(
+              'Payment exceeds remaining balance (${widget.debt.remainingAmount.format()}).',
+            );
+          }
+          await repo.recordPayment(
+            userId: user.id,
+            debtId: widget.debt.id,
+            accountId: _accountId!,
+            amount: amount,
+            paymentDate: _entryDate,
+            notes: _notesCtrl.text,
           );
         }
-        await repo.recordPayment(
-          userId: user.id,
-          debtId: widget.debt.id,
-          accountId: _accountId!,
-          amount: amount,
-          paymentDate: DateTime.now(),
-          notes: _notesCtrl.text,
-        );
       }
 
       invalidateFinancialProviders(ref);
@@ -161,8 +235,8 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
     final paymentsAsync =
         ref.watch(_debtPaymentsProvider((id: debt.id, currency: debt.currencyCode)));
     final allocationsAsync = ref.watch(_debtAllocationsProvider(debt.id));
-    final canPay = debt.status != DebtStatus.settled && debt.status != DebtStatus.cancelled;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final isAddMore = _mode == DebtSheetMode.addMore;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 20, 20, bottomInset + 24),
@@ -177,10 +251,16 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                 Expanded(
                   child: Text(
                     debt.counterpartyName,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
-                IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close)),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close),
+                ),
               ],
             ),
             const SizedBox(height: 6),
@@ -189,59 +269,42 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
 
-            // Original Receiving Allocations Breakdown (for multi-account loans)
-            allocationsAsync.when(
-              loading: () => const SizedBox.shrink(),
-              error: (_, _) => const SizedBox.shrink(),
-              data: (allocs) {
-                final receipts = allocs.where((a) => a.allocationType == 'receipt').toList();
-                if (receipts.isEmpty) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.t('receiving_allocations'),
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelLarge
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: 6),
-                          ...receipts.map((r) => Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 2),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        r.referenceNote != null
-                                            ? '${r.accountName ?? ''} (${r.referenceNote})'
-                                            : (r.accountName ?? ''),
-                                        style: Theme.of(context).textTheme.bodySmall,
-                                      ),
-                                    ),
-                                    AmountText(
-                                      money: r.amount,
-                                      style: Theme.of(context).textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              )),
-                        ],
-                      ),
-                    ),
+            // Mode switcher: Record Payment vs Add More to this same Debt
+            if (_canAddMore) ...[
+              const SizedBox(height: 14),
+              SegmentedButton<DebtSheetMode>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: DebtSheetMode.payment,
+                    enabled: _canPay,
+                    icon: const Icon(Icons.payments_outlined, size: 18),
+                    label: Text(l10n.t('record_payment'), maxLines: 1, softWrap: false),
                   ),
-                );
-              },
-            ),
+                  ButtonSegment(
+                    value: DebtSheetMode.addMore,
+                    icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                    label: Text(l10n.t('add_to_debt_short'), maxLines: 1, softWrap: false),
+                  ),
+                ],
+                selected: {_mode},
+                onSelectionChanged: (s) => _switchMode(s.first),
+              ),
+              if (isAddMore) ...[
+                const SizedBox(height: 8),
+                Text(
+                  debt.direction == DebtDirection.iOwe
+                      ? l10n.t('add_to_debt_borrowed_hint')
+                      : l10n.t('add_to_debt_lent_hint'),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                ),
+              ],
+            ],
 
-            const SizedBox(height: 14),
-            if (canPay) ...[
+            if ((_canPay && !isAddMore) || (_canAddMore && isAddMore)) ...[
+              const SizedBox(height: 10),
               Form(
                 key: _formKey,
                 child: Column(
@@ -250,7 +313,11 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
-                      title: Text(l10n.t('split_repayment_mode')),
+                      title: Text(
+                        isAddMore
+                            ? l10n.t('split_across_accounts')
+                            : l10n.t('split_repayment_mode'),
+                      ),
                       value: _splitMode,
                       onChanged: (v) => setState(() {
                         _splitMode = v;
@@ -271,7 +338,11 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                           try {
                             final m = Money.parse(v, currencyCode: debt.currencyCode);
                             if (!m.isPositive) return l10n.t('invalid_amount');
-                            if (m > debt.remainingAmount) return 'Exceeds remaining balance';
+                            if (!isAddMore && m > debt.remainingAmount) {
+                              return l10n.isArabic
+                                  ? 'المبلغ يتجاوز المتبقي'
+                                  : 'Exceeds remaining balance';
+                            }
                             return null;
                           } catch (_) {
                             return l10n.t('invalid_amount');
@@ -281,7 +352,13 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         initialValue: accounts.any((a) => a.id == _accountId) ? _accountId : null,
-                        decoration: InputDecoration(labelText: l10n.t('account')),
+                        decoration: InputDecoration(
+                          labelText: isAddMore
+                              ? (debt.direction == DebtDirection.iOwe
+                                  ? l10n.t('destination_account')
+                                  : l10n.t('source_account'))
+                              : l10n.t('account'),
+                        ),
                         items: accounts
                             .map((a) => DropdownMenuItem(
                                   value: a.id,
@@ -296,10 +373,10 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Total: ${Money.fromDecimal(_splitTotal, currencyCode: debt.currencyCode).format()}',
+                            '${l10n.isArabic ? 'الإجمالي' : 'Total'}: ${Money.fromDecimal(_splitTotal, currencyCode: debt.currencyCode).format()}',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
-                              color: _splitTotal > debt.remainingAmount.amount
+                              color: (!isAddMore && _splitTotal > debt.remainingAmount.amount)
                                   ? AppColors.expense
                                   : AppColors.primary,
                             ),
@@ -319,9 +396,10 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                               Expanded(
                                 flex: 3,
                                 child: DropdownButtonFormField<String>(
-                                  initialValue: accounts.any((a) => a.id == _splitLegs[i].accountId)
-                                      ? _splitLegs[i].accountId
-                                      : null,
+                                  initialValue:
+                                      accounts.any((a) => a.id == _splitLegs[i].accountId)
+                                          ? _splitLegs[i].accountId
+                                          : null,
                                   decoration: InputDecoration(
                                     labelText: '${l10n.t('account')} #${i + 1}',
                                     isDense: true,
@@ -353,14 +431,45 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                                       removed.dispose();
                                     });
                                   },
-                                  icon: const Icon(Icons.remove_circle_outline,
-                                      color: AppColors.expense),
+                                  icon: const Icon(
+                                    Icons.remove_circle_outline,
+                                    color: AppColors.expense,
+                                  ),
                                 ),
                             ],
                           ),
                         ),
                     ],
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.calendar_today_outlined, size: 18),
+                      title: Text(l10n.t('date')),
+                      subtitle: Text(DateFormat.yMMMd(l10n.locale.languageCode).format(_entryDate)),
+                      trailing: TextButton(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _entryDate,
+                            firstDate: DateTime(2000),
+                            lastDate: DateTime(2100),
+                          );
+                          if (picked != null) {
+                            setState(() {
+                              _entryDate = DateTime(
+                                picked.year,
+                                picked.month,
+                                picked.day,
+                                _entryDate.hour,
+                                _entryDate.minute,
+                              );
+                            });
+                          }
+                        },
+                        child: Text(l10n.t('edit')),
+                      ),
+                    ),
                     TextFormField(
                       controller: _notesCtrl,
                       decoration: InputDecoration(labelText: l10n.t('notes')),
@@ -370,21 +479,86 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                       Text(_error!, style: const TextStyle(color: AppColors.expense, fontSize: 13)),
                     ],
                     const SizedBox(height: 14),
-                    FilledButton(
+                    FilledButton.icon(
                       onPressed: _saving ? null : () => _submit(accounts),
-                      child: _saving
+                      icon: _saving
+                          ? const SizedBox.shrink()
+                          : Icon(
+                              isAddMore ? Icons.add_rounded : Icons.check_rounded,
+                              size: 20,
+                            ),
+                      label: _saving
                           ? const SizedBox(
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                             )
-                          : Text(l10n.t('record_payment')),
+                          : Text(isAddMore ? l10n.t('add_to_debt') : l10n.t('record_payment')),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
             ],
+
+            // Receipts & Additional Borrowing/Lending Breakdown
+            allocationsAsync.when(
+              loading: () => const SizedBox.shrink(),
+              error: (_, _) => const SizedBox.shrink(),
+              data: (allocs) {
+                final receipts = allocs.where((a) => a.allocationType == 'receipt').toList();
+                if (receipts.isEmpty) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.t('additions_history'),
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelLarge
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 6),
+                          ...receipts.map((r) => Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 3),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        [
+                                          if (r.accountName != null) r.accountName!,
+                                          if (r.referenceNote != null &&
+                                              r.referenceNote!.trim().isNotEmpty)
+                                            r.referenceNote!,
+                                          DateFormat.MMMd(l10n.locale.languageCode)
+                                              .format(r.createdAt.toLocal()),
+                                        ].join(' • '),
+                                        style: Theme.of(context).textTheme.bodySmall,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    AmountText(
+                                      money: r.amount,
+                                      style: Theme.of(context).textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              )),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+
             Text(
               l10n.t('payment_history'),
               style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
@@ -395,9 +569,9 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
               error: (e, _) => Text(e.toString()),
               data: (payments) {
                 if (payments.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text('No payments recorded yet.'),
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(l10n.t('no_payments_yet')),
                   );
                 }
                 return Column(
