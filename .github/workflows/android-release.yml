@@ -80,6 +80,17 @@ jobs:
           storeFile=$KEYSTORE_PATH
           EOF
 
+      - name: Configure Firebase google-services.json (if secret present)
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.MIZAN_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_B64" | tr -d '\r\n ' | base64 --decode > android/app/google-services.json
+            echo "Loaded Firebase google-services.json for FCM push notifications."
+          else
+            echo "MIZAN_GOOGLE_SERVICES_JSON_BASE64 not set; building with local notifications only."
+          fi
+
       - name: Build Android Release APK (with Native Google Sign-In)
         run: |
           flutter build apk --release \
@@ -94,9 +105,9 @@ jobs:
           "$BUILD_TOOLS/aapt2" dump badging build/app/outputs/flutter-apk/Mizan.apk | head -n 25
           ls -lh build/app/outputs/flutter-apk/Mizan.apk
 
-      - name: Clean temporary keystore files
+      - name: Clean temporary keystore & Firebase config files
         if: always()
-        run: rm -f android/key.properties android/app/mizan-release.jks
+        run: rm -f android/key.properties android/app/mizan-release.jks android/app/google-services.json
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

@@ -14,6 +14,13 @@ class UserPreferences {
     this.biometricLockEnabled = false,
     this.budgetAlertThresholdPct = 80,
     this.logoKey = 'official_mizan',
+    this.notificationsEnabled = true,
+    this.dailyReminderEnabled = true,
+    this.dailyReminderHour = 21,
+    this.dailyReminderMinute = 0,
+    this.debtRemindersEnabled = true,
+    this.recurringRemindersEnabled = true,
+    this.budgetAlertsEnabled = true,
   });
 
   final ThemeMode themeMode;
@@ -23,6 +30,13 @@ class UserPreferences {
   final bool biometricLockEnabled;
   final int budgetAlertThresholdPct;
   final String logoKey;
+  final bool notificationsEnabled;
+  final bool dailyReminderEnabled;
+  final int dailyReminderHour;
+  final int dailyReminderMinute;
+  final bool debtRemindersEnabled;
+  final bool recurringRemindersEnabled;
+  final bool budgetAlertsEnabled;
 
   Locale get locale => Locale(localeCode);
 
@@ -34,6 +48,13 @@ class UserPreferences {
     bool? biometricLockEnabled,
     int? budgetAlertThresholdPct,
     String? logoKey,
+    bool? notificationsEnabled,
+    bool? dailyReminderEnabled,
+    int? dailyReminderHour,
+    int? dailyReminderMinute,
+    bool? debtRemindersEnabled,
+    bool? recurringRemindersEnabled,
+    bool? budgetAlertsEnabled,
   }) {
     return UserPreferences(
       themeMode: themeMode ?? this.themeMode,
@@ -43,6 +64,13 @@ class UserPreferences {
       biometricLockEnabled: biometricLockEnabled ?? this.biometricLockEnabled,
       budgetAlertThresholdPct: budgetAlertThresholdPct ?? this.budgetAlertThresholdPct,
       logoKey: logoKey ?? this.logoKey,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      dailyReminderEnabled: dailyReminderEnabled ?? this.dailyReminderEnabled,
+      dailyReminderHour: dailyReminderHour ?? this.dailyReminderHour,
+      dailyReminderMinute: dailyReminderMinute ?? this.dailyReminderMinute,
+      debtRemindersEnabled: debtRemindersEnabled ?? this.debtRemindersEnabled,
+      recurringRemindersEnabled: recurringRemindersEnabled ?? this.recurringRemindersEnabled,
+      budgetAlertsEnabled: budgetAlertsEnabled ?? this.budgetAlertsEnabled,
     );
   }
 
@@ -77,6 +105,14 @@ class UserPreferences {
       biometricLockEnabled: (map['biometric_lock_enabled'] as bool?) ?? false,
       budgetAlertThresholdPct: (num.tryParse('${map['budget_alert_threshold_pct']}') ?? 80).round(),
       logoKey: (map['logo_key'] as String?) ?? 'official_mizan',
+      notificationsEnabled: (map['notifications_enabled'] as bool?) ?? true,
+      dailyReminderEnabled: (map['daily_reminder_enabled'] as bool?) ?? true,
+      dailyReminderHour: (num.tryParse('${map['daily_reminder_hour']}') ?? 21).round().clamp(0, 23),
+      dailyReminderMinute:
+          (num.tryParse('${map['daily_reminder_minute']}') ?? 0).round().clamp(0, 59),
+      debtRemindersEnabled: (map['debt_reminders_enabled'] as bool?) ?? true,
+      recurringRemindersEnabled: (map['recurring_reminders_enabled'] as bool?) ?? true,
+      budgetAlertsEnabled: (map['budget_alerts_enabled'] as bool?) ?? true,
     );
   }
 }
@@ -88,6 +124,13 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
   static const _kHide = 'mizan_hide_balances';
   static const _kBio = 'mizan_biometric';
   static const _kLogo = 'mizan_logo_key';
+  static const _kNotifEnabled = 'mizan_notif_enabled';
+  static const _kDailyEnabled = 'mizan_daily_enabled';
+  static const _kDailyHour = 'mizan_daily_hour';
+  static const _kDailyMinute = 'mizan_daily_minute';
+  static const _kDebtNotif = 'mizan_debt_notif';
+  static const _kRecurringNotif = 'mizan_recurring_notif';
+  static const _kBudgetNotif = 'mizan_budget_notif';
 
   @override
   UserPreferences build() {
@@ -106,6 +149,13 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
       hideBalances: prefs.getBool(_kHide) ?? false,
       biometricLockEnabled: prefs.getBool(_kBio) ?? false,
       logoKey: prefs.getString(_kLogo) ?? 'official_mizan',
+      notificationsEnabled: prefs.getBool(_kNotifEnabled) ?? true,
+      dailyReminderEnabled: prefs.getBool(_kDailyEnabled) ?? true,
+      dailyReminderHour: prefs.getInt(_kDailyHour) ?? 21,
+      dailyReminderMinute: prefs.getInt(_kDailyMinute) ?? 0,
+      debtRemindersEnabled: prefs.getBool(_kDebtNotif) ?? true,
+      recurringRemindersEnabled: prefs.getBool(_kRecurringNotif) ?? true,
+      budgetAlertsEnabled: prefs.getBool(_kBudgetNotif) ?? true,
     );
     state = local;
 
@@ -136,6 +186,13 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
     await prefs.setBool(_kHide, p.hideBalances);
     await prefs.setBool(_kBio, p.biometricLockEnabled);
     await prefs.setString(_kLogo, p.logoKey);
+    await prefs.setBool(_kNotifEnabled, p.notificationsEnabled);
+    await prefs.setBool(_kDailyEnabled, p.dailyReminderEnabled);
+    await prefs.setInt(_kDailyHour, p.dailyReminderHour);
+    await prefs.setInt(_kDailyMinute, p.dailyReminderMinute);
+    await prefs.setBool(_kDebtNotif, p.debtRemindersEnabled);
+    await prefs.setBool(_kRecurringNotif, p.recurringRemindersEnabled);
+    await prefs.setBool(_kBudgetNotif, p.budgetAlertsEnabled);
   }
 
   Future<void> _persist(UserPreferences updated) async {
@@ -153,6 +210,13 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
         'biometric_lock_enabled': updated.biometricLockEnabled,
         'budget_alert_threshold_pct': updated.budgetAlertThresholdPct,
         'logo_key': updated.logoKey,
+        'notifications_enabled': updated.notificationsEnabled,
+        'daily_reminder_enabled': updated.dailyReminderEnabled,
+        'daily_reminder_hour': updated.dailyReminderHour,
+        'daily_reminder_minute': updated.dailyReminderMinute,
+        'debt_reminders_enabled': updated.debtRemindersEnabled,
+        'recurring_reminders_enabled': updated.recurringRemindersEnabled,
+        'budget_alerts_enabled': updated.budgetAlertsEnabled,
       });
     } catch (_) {
       // Offline resilient
@@ -166,6 +230,21 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
   Future<void> setBiometricLock(bool enabled) =>
       _persist(state.copyWith(biometricLockEnabled: enabled));
   Future<void> setLogoKey(String key) => _persist(state.copyWith(logoKey: key));
+  Future<void> setNotificationsEnabled(bool enabled) =>
+      _persist(state.copyWith(notificationsEnabled: enabled));
+  Future<void> setDailyReminder({bool? enabled, int? hour, int? minute}) => _persist(
+        state.copyWith(
+          dailyReminderEnabled: enabled,
+          dailyReminderHour: hour,
+          dailyReminderMinute: minute,
+        ),
+      );
+  Future<void> setDebtRemindersEnabled(bool enabled) =>
+      _persist(state.copyWith(debtRemindersEnabled: enabled));
+  Future<void> setRecurringRemindersEnabled(bool enabled) =>
+      _persist(state.copyWith(recurringRemindersEnabled: enabled));
+  Future<void> setBudgetAlertsEnabled(bool enabled) =>
+      _persist(state.copyWith(budgetAlertsEnabled: enabled));
 }
 
 final preferencesProvider = NotifierProvider<PreferencesNotifier, UserPreferences>(

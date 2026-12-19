@@ -4,9 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/l10n/app_localizations.dart';
+import 'core/notifications/notification_service.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/data/auth_repository.dart';
+import 'features/debts/data/debts_repository.dart';
+import 'features/recurring/data/recurring_repository.dart';
 import 'features/settings/presentation/preferences_controller.dart';
 import 'features/sync/data/sync_engine.dart';
 import 'shared/widgets/mizan_brand.dart';
@@ -31,11 +34,25 @@ class _MizanAppState extends ConsumerState<MizanApp> {
       final user = next.asData?.value.session?.user;
       if (user != null && _bootstrappedUserId != user.id) {
         _bootstrappedUserId = user.id;
-        ref.read(authRepositoryProvider).bootstrapUserProfile().then((_) {
-          ref.read(syncControllerProvider.notifier).syncNow();
+        ref.read(authRepositoryProvider).bootstrapUserProfile().then((_) async {
+          await ref.read(syncControllerProvider.notifier).syncNow();
+          await NotificationService.instance.requestPermissions();
+          await refreshUserNotifications(ref);
         }).catchError((_) {});
       } else if (user == null) {
         _bootstrappedUserId = null;
+      }
+    });
+
+    // Keep scheduled background reminders synced whenever debts or recurring rules update
+    ref.listen<AsyncValue<List<DebtRecord>>>(debtsListProvider, (_, next) {
+      if (next.hasValue) {
+        refreshUserNotifications(ref).catchError((_) {});
+      }
+    });
+    ref.listen<AsyncValue<List<RecurringRule>>>(recurringRulesProvider, (_, next) {
+      if (next.hasValue) {
+        refreshUserNotifications(ref).catchError((_) {});
       }
     });
 

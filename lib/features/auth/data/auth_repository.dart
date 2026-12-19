@@ -5,6 +5,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/config/supabase_client.dart';
+import '../../../core/notifications/notification_service.dart';
 import '../../../core/security/security_services.dart';
 import '../../sync/data/local_database.dart';
 import '../../sync/data/sync_engine.dart';
@@ -186,6 +187,7 @@ class AuthRepository {
         await GoogleSignIn.instance.signOut();
       } catch (_) {}
     }
+    await NotificationService.instance.unregisterOnSignOut(_client);
     await _secureStorage.deleteAll();
     await _localDb.clearCache();
     await _client.auth.signOut();

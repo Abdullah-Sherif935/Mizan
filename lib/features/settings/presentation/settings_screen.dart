@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/l10n/app_localizations.dart';
+import '../../../core/notifications/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
@@ -238,6 +239,142 @@ class SettingsScreen extends ConsumerWidget {
                     await ref.read(preferencesProvider.notifier).setBiometricLock(v);
                   },
                 ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // Background Notifications & Push Alerts (Local Scheduled + Firebase FCM)
+          MizanCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SwitchListTile(
+                  title: Text(
+                    l10n.t('enable_notifications'),
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    l10n.t('notifications_subtitle'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  secondary: const Icon(Icons.notifications_active_outlined, color: AppColors.primary),
+                  value: prefs.notificationsEnabled,
+                  onChanged: (v) async {
+                    if (v) {
+                      await NotificationService.instance.requestPermissions();
+                    }
+                    await ref.read(preferencesProvider.notifier).setNotificationsEnabled(v);
+                    await refreshUserNotifications(ref);
+                  },
+                ),
+                if (prefs.notificationsEnabled) ...[
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    dense: true,
+                    title: Text(l10n.t('daily_reminder')),
+                    secondary: const Icon(Icons.alarm_outlined),
+                    value: prefs.dailyReminderEnabled,
+                    onChanged: (v) async {
+                      await ref.read(preferencesProvider.notifier).setDailyReminder(enabled: v);
+                      await refreshUserNotifications(ref);
+                    },
+                  ),
+                  if (prefs.dailyReminderEnabled)
+                    ListTile(
+                      dense: true,
+                      leading: const SizedBox(width: 24),
+                      title: Text(l10n.t('daily_reminder_time')),
+                      trailing: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        ),
+                        onPressed: () async {
+                          final picked = await showTimePicker(
+                            context: context,
+                            initialTime: TimeOfDay(
+                              hour: prefs.dailyReminderHour,
+                              minute: prefs.dailyReminderMinute,
+                            ),
+                          );
+                          if (picked != null) {
+                            await ref.read(preferencesProvider.notifier).setDailyReminder(
+                                  hour: picked.hour,
+                                  minute: picked.minute,
+                                );
+                            await refreshUserNotifications(ref);
+                          }
+                        },
+                        child: Text(
+                          TimeOfDay(
+                            hour: prefs.dailyReminderHour,
+                            minute: prefs.dailyReminderMinute,
+                          ).format(context),
+                        ),
+                      ),
+                    ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    dense: true,
+                    title: Text(l10n.t('debt_reminders')),
+                    secondary: const Icon(Icons.handshake_outlined),
+                    value: prefs.debtRemindersEnabled,
+                    onChanged: (v) async {
+                      await ref.read(preferencesProvider.notifier).setDebtRemindersEnabled(v);
+                      await refreshUserNotifications(ref);
+                    },
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    dense: true,
+                    title: Text(l10n.t('recurring_reminders')),
+                    secondary: const Icon(Icons.repeat_rounded),
+                    value: prefs.recurringRemindersEnabled,
+                    onChanged: (v) async {
+                      await ref.read(preferencesProvider.notifier).setRecurringRemindersEnabled(v);
+                      await refreshUserNotifications(ref);
+                    },
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    dense: true,
+                    title: Text(l10n.t('budget_alerts')),
+                    secondary: const Icon(Icons.pie_chart_outline),
+                    value: prefs.budgetAlertsEnabled,
+                    onChanged: (v) async {
+                      await ref.read(preferencesProvider.notifier).setBudgetAlertsEnabled(v);
+                      await refreshUserNotifications(ref);
+                    },
+                  ),
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final svc = NotificationService.instance;
+                        await svc.sendTestNotification(isArabic: l10n.isArabic);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                svc.isMobileNative
+                                    ? l10n.t('test_notification_sent')
+                                    : l10n.t('test_notification_web_hint'),
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.notifications_none_rounded, size: 18),
+                      label: Text(l10n.t('test_notification')),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

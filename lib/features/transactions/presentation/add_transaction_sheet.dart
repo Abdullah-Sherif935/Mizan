@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/l10n/app_localizations.dart';
+import '../../../core/notifications/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
@@ -11,8 +12,10 @@ import '../../../shared/widgets/common_widgets.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../accounts/domain/account_model.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../budgets/data/budgets_repository.dart';
 import '../../categories/data/categories_repository.dart';
 import '../../projects/data/projects_repository.dart';
+import '../../settings/presentation/preferences_controller.dart';
 import '../../sync/domain/sync_operation.dart';
 import '../data/transactions_repository.dart';
 import '../domain/transaction_model.dart';
@@ -444,6 +447,16 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
       }
 
       invalidateFinancialProviders(ref);
+      // Fire instant background budget threshold alert if this expense pushed any budget >= 80% / 100%
+      if (_tabCtrl.index == 0 && op.status == SyncOpStatus.synced) {
+        final prefs = ref.read(preferencesProvider);
+        ref.read(budgetProgressProvider.future).then((budgets) {
+          return NotificationService.instance.checkAndNotifyBudgets(
+            prefs: prefs,
+            budgets: budgets,
+          );
+        }).catchError((_) {});
+      }
       if (mounted) {
         Navigator.of(context).pop(true);
         if (op.status != SyncOpStatus.synced) {
