@@ -9,7 +9,6 @@ import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/mizan_brand.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../categories/data/categories_repository.dart';
-import '../../dashboard/data/dashboard_repository.dart';
 import '../../projects/data/projects_repository.dart';
 import '../../reports/data/export_service.dart';
 import '../../settings/presentation/preferences_controller.dart';
@@ -17,6 +16,8 @@ import '../data/transactions_repository.dart';
 import '../domain/transaction_model.dart';
 import 'add_transaction_sheet.dart';
 import 'transaction_detail_sheet.dart';
+
+enum _TransactionsPeriodMode { monthly, yearly, all }
 
 class TransactionsScreen extends ConsumerStatefulWidget {
   const TransactionsScreen({super.key});
@@ -29,7 +30,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   static const int _pageSize = 25;
 
   late TransactionFilter _filter;
-  DashboardPeriodMode _periodMode = DashboardPeriodMode.monthly;
+  _TransactionsPeriodMode _periodMode = _TransactionsPeriodMode.monthly;
   late int _periodYear;
   late int _periodMonth;
   final _searchCtrl = TextEditingController();
@@ -54,19 +55,37 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     _load(reset: true);
   }
 
-  void _setPeriodMode(DashboardPeriodMode mode) {
+  void _setPeriodMode(_TransactionsPeriodMode mode) {
     setState(() {
       _periodMode = mode;
-      _filter = mode == DashboardPeriodMode.monthly
-          ? _filter.copyWith(year: _periodYear, month: _periodMonth, clearRange: true)
-          : _filter.copyWith(year: _periodYear, clearMonth: true, clearRange: true);
+      switch (mode) {
+        case _TransactionsPeriodMode.monthly:
+          _filter = _filter.copyWith(
+            year: _periodYear,
+            month: _periodMonth,
+            clearRange: true,
+          );
+        case _TransactionsPeriodMode.yearly:
+          _filter = _filter.copyWith(
+            year: _periodYear,
+            clearMonth: true,
+            clearRange: true,
+          );
+        case _TransactionsPeriodMode.all:
+          _filter = _filter.copyWith(
+            clearYear: true,
+            clearMonth: true,
+            clearRange: true,
+          );
+      }
     });
     _load(reset: true);
   }
 
   void _previousPeriod() {
+    if (_periodMode == _TransactionsPeriodMode.all) return;
     setState(() {
-      if (_periodMode == DashboardPeriodMode.yearly) {
+      if (_periodMode == _TransactionsPeriodMode.yearly) {
         _periodYear--;
         _filter = _filter.copyWith(year: _periodYear, clearMonth: true, clearRange: true);
       } else {
@@ -83,8 +102,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   void _nextPeriod() {
+    if (_periodMode == _TransactionsPeriodMode.all) return;
     setState(() {
-      if (_periodMode == DashboardPeriodMode.yearly) {
+      if (_periodMode == _TransactionsPeriodMode.yearly) {
         _periodYear++;
         _filter = _filter.copyWith(year: _periodYear, clearMonth: true, clearRange: true);
       } else {
@@ -420,10 +440,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           _periodYear = _filter.year!;
                           if (_filter.month != null) {
                             _periodMonth = _filter.month!;
-                            _periodMode = DashboardPeriodMode.monthly;
+                            _periodMode = _TransactionsPeriodMode.monthly;
                           } else {
-                            _periodMode = DashboardPeriodMode.yearly;
+                            _periodMode = _TransactionsPeriodMode.yearly;
                           }
+                        } else if (_filter.startDate == null && _filter.endDate == null) {
+                          _periodMode = _TransactionsPeriodMode.all;
                         }
                       });
                       Navigator.of(ctx).pop();
@@ -506,20 +528,107 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       ),
       body: Column(
         children: [
-          // 1. Quick Monthly / Yearly Period Switcher
+          // 1. Quick Monthly / Yearly / All-Time Period Switcher
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-            child: MizanPeriodSwitcherBar(
-              mode: _periodMode,
-              periodLabel: _filter.startDate != null && _filter.endDate != null
-                  ? '${DateFormat.MMMd(l10n.locale.languageCode).format(_filter.startDate!)} - ${DateFormat.MMMd(l10n.locale.languageCode).format(_filter.endDate!)}'
-                  : (_periodMode == DashboardPeriodMode.monthly
-                      ? DateFormat.yMMMM(l10n.locale.languageCode)
-                          .format(DateTime(_periodYear, _periodMonth))
-                      : '$_periodYear'),
-              onModeChanged: _setPeriodMode,
-              onPrevious: _previousPeriod,
-              onNext: _nextPeriod,
+            child: Row(
+              children: [
+                SegmentedButton<_TransactionsPeriodMode>(
+                  style: ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    ),
+                    textStyle: WidgetStatePropertyAll(
+                      theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  segments: [
+                    ButtonSegment(
+                      value: _TransactionsPeriodMode.monthly,
+                      label: Text(l10n.t('period_monthly'), maxLines: 1, softWrap: false),
+                    ),
+                    ButtonSegment(
+                      value: _TransactionsPeriodMode.yearly,
+                      label: Text(l10n.t('period_yearly'), maxLines: 1, softWrap: false),
+                    ),
+                    ButtonSegment(
+                      value: _TransactionsPeriodMode.all,
+                      label: Text(l10n.t('period_all'), maxLines: 1, softWrap: false),
+                    ),
+                  ],
+                  selected: {_periodMode},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (s) => _setPeriodMode(s.first),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: _periodMode == _TransactionsPeriodMode.all &&
+                            _filter.startDate == null &&
+                            _filter.endDate == null
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              l10n.t('all_time'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          )
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                onPressed: _previousPeriod,
+                                icon: const Icon(Icons.chevron_left, size: 20),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                              ),
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 200),
+                                    child: Text(
+                                      _filter.startDate != null && _filter.endDate != null
+                                          ? '${DateFormat.MMMd(l10n.locale.languageCode).format(_filter.startDate!)} - ${DateFormat.MMMd(l10n.locale.languageCode).format(_filter.endDate!)}'
+                                          : (_periodMode == _TransactionsPeriodMode.monthly
+                                              ? DateFormat.yMMMM(l10n.locale.languageCode)
+                                                  .format(DateTime(_periodYear, _periodMonth))
+                                              : '$_periodYear'),
+                                      key: ValueKey(
+                                        '${_periodMode.name}_${_periodYear}_${_periodMonth}_${_filter.startDate}_${_filter.endDate}',
+                                      ),
+                                      style: theme.textTheme.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: _nextPeriod,
+                                icon: const Icon(Icons.chevron_right, size: 20),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+              ],
             ),
           ),
 
