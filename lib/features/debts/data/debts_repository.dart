@@ -4,6 +4,8 @@ import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../sync/data/offline_cache_helper.dart';
+import '../../sync/data/offline_overlay.dart';
 import '../../sync/data/sync_engine.dart';
 import '../../sync/domain/sync_operation.dart';
 
@@ -181,40 +183,75 @@ class DebtsRepository {
   final SyncEngine _syncEngine;
 
   Future<List<DebtRecord>> fetchDebts() async {
-    final rows = await _client
-        .from('debts')
-        .select()
-        .order('status', ascending: true)
-        .order('due_date', ascending: true, nullsFirst: false)
-        .order('created_at', ascending: false);
-    return (rows as List)
-        .cast<Map<String, dynamic>>()
-        .map(DebtRecord.fromMap)
-        .toList();
+    final uid = _client.auth.currentUser?.id;
+    final base = await OfflineCacheHelper.fetchWithCache<List<DebtRecord>>(
+      localDb: _syncEngine.localDb,
+      cacheKey: 'debts_${uid ?? 'anon'}',
+      isOnline: _syncEngine.isOnline,
+      fetchRemote: () async {
+        final rows = await _client
+            .from('debts')
+            .select()
+            .order('status', ascending: true)
+            .order('due_date', ascending: true, nullsFirst: false)
+            .order('created_at', ascending: false);
+        return (rows as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map(DebtRecord.fromMap)
+          .toList(),
+      emptyFallback: () => const [],
+    );
+
+    if (uid == null) return base;
+    final pending = await _syncEngine.localDb.getOperations(
+      uid,
+      statuses: OfflineOverlay.activePendingStatuses,
+    );
+    return OfflineOverlay.applyToDebts(base, pending);
   }
 
   Future<List<DebtPaymentRecord>> fetchPayments(String debtId, String currencyCode) async {
-    final rows = await _client
-        .from('debt_payments')
-        .select('id, debt_id, account_id, amount, payment_date, notes, accounts(name)')
-        .eq('debt_id', debtId)
-        .order('payment_date', ascending: false);
-    return (rows as List)
-        .cast<Map<String, dynamic>>()
-        .map((m) => DebtPaymentRecord.fromMap(m, currencyCode))
-        .toList();
+    return OfflineCacheHelper.fetchWithCache<List<DebtPaymentRecord>>(
+      localDb: _syncEngine.localDb,
+      cacheKey: 'debt_payments_$debtId',
+      isOnline: _syncEngine.isOnline,
+      fetchRemote: () async {
+        final rows = await _client
+            .from('debt_payments')
+            .select('id, debt_id, account_id, amount, payment_date, notes, accounts(name)')
+            .eq('debt_id', debtId)
+            .order('payment_date', ascending: false);
+        return (rows as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map((m) => DebtPaymentRecord.fromMap(m, currencyCode))
+          .toList(),
+      emptyFallback: () => const [],
+    );
   }
 
   Future<List<DebtAllocationRecord>> fetchAllocations(String debtId) async {
-    final rows = await _client
-        .from('debt_allocations')
-        .select('id, debt_id, account_id, allocation_type, amount, currency_code, reference_note, created_at, accounts(name)')
-        .eq('debt_id', debtId)
-        .order('created_at', ascending: true);
-    return (rows as List)
-        .cast<Map<String, dynamic>>()
-        .map(DebtAllocationRecord.fromMap)
-        .toList();
+    return OfflineCacheHelper.fetchWithCache<List<DebtAllocationRecord>>(
+      localDb: _syncEngine.localDb,
+      cacheKey: 'debt_allocs_$debtId',
+      isOnline: _syncEngine.isOnline,
+      fetchRemote: () async {
+        final rows = await _client
+            .from('debt_allocations')
+            .select('id, debt_id, account_id, allocation_type, amount, currency_code, reference_note, created_at, accounts(name)')
+            .eq('debt_id', debtId)
+            .order('created_at', ascending: true);
+        return (rows as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map(DebtAllocationRecord.fromMap)
+          .toList(),
+      emptyFallback: () => const [],
+    );
   }
 
   /// Atomic multi-account loan receipt (1 debt, 1 journal entry, N account debit legs + 1 Payables credit leg).

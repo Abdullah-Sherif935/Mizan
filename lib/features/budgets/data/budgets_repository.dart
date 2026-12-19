@@ -5,6 +5,9 @@ import '../../../domain/financial_engine/money.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../settings/presentation/preferences_controller.dart';
+import '../../sync/data/local_database.dart';
+import '../../sync/data/offline_cache_helper.dart';
+import '../../sync/data/sync_engine.dart';
 
 class BudgetProgressItem {
   const BudgetProgressItem({
@@ -58,23 +61,37 @@ class BudgetProgressItem {
 }
 
 class BudgetsRepository {
-  BudgetsRepository(this._client);
+  BudgetsRepository(this._client, this._localDb, {this.isOnlineCheck});
   final SupabaseClient _client;
+  final LocalDatabase _localDb;
+  final bool Function()? isOnlineCheck;
+
+  bool get _isOnline => isOnlineCheck?.call() ?? true;
 
   Future<List<BudgetProgressItem>> fetchBudgetProgress({
     required int year,
     required int month,
     required String currencyCode,
   }) async {
-    final res = await _client.rpc('get_budget_progress', params: {
-      'p_year': year,
-      'p_month': month,
-      'p_currency': currencyCode,
-    });
-    return (res as List)
-        .cast<Map<String, dynamic>>()
-        .map(BudgetProgressItem.fromMap)
-        .toList();
+    final uid = _client.auth.currentUser?.id ?? 'anon';
+    return OfflineCacheHelper.fetchWithCache<List<BudgetProgressItem>>(
+      localDb: _localDb,
+      cacheKey: 'budgets_${uid}_${currencyCode}_${year}_$month',
+      isOnline: _isOnline,
+      fetchRemote: () async {
+        final res = await _client.rpc('get_budget_progress', params: {
+          'p_year': year,
+          'p_month': month,
+          'p_currency': currencyCode,
+        });
+        return (res as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map(BudgetProgressItem.fromMap)
+          .toList(),
+      emptyFallback: () => const [],
+    );
   }
 
   Future<void> upsertBudget({
@@ -104,7 +121,11 @@ class BudgetsRepository {
 }
 
 final budgetsRepositoryProvider = Provider<BudgetsRepository>((ref) {
-  return BudgetsRepository(ref.watch(supabaseClientProvider));
+  return BudgetsRepository(
+    ref.watch(supabaseClientProvider),
+    ref.watch(localDatabaseProvider),
+    isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
+  );
 });
 
 final budgetProgressProvider = FutureProvider<List<BudgetProgressItem>>((ref) async {

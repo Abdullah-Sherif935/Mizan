@@ -3,6 +3,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../sync/data/local_database.dart';
+import '../../sync/data/offline_cache_helper.dart';
+import '../../sync/data/offline_overlay.dart';
+import '../../sync/data/sync_engine.dart';
 
 enum ProjectStatus {
   active('active'),
@@ -263,22 +267,66 @@ class ProjectCostReport {
 }
 
 class ProjectsRepository {
-  ProjectsRepository(this._client);
+  ProjectsRepository(this._client, this._localDb, {this.isOnlineCheck});
   final SupabaseClient _client;
+  final LocalDatabase _localDb;
+  final bool Function()? isOnlineCheck;
+
+  bool get _isOnline => isOnlineCheck?.call() ?? true;
 
   Future<List<ProjectSummary>> fetchProjects() async {
-    final res = await _client.rpc('get_projects_summary');
-    return (res as List)
-        .cast<Map<String, dynamic>>()
-        .map(ProjectSummary.fromMap)
-        .toList();
+    final uid = _client.auth.currentUser?.id;
+    final base = await OfflineCacheHelper.fetchWithCache<List<ProjectSummary>>(
+      localDb: _localDb,
+      cacheKey: 'projects_${uid ?? 'anon'}',
+      isOnline: _isOnline,
+      fetchRemote: () async {
+        final res = await _client.rpc('get_projects_summary');
+        return (res as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map(ProjectSummary.fromMap)
+          .toList(),
+      emptyFallback: () => const [],
+    );
+
+    if (uid == null) return base;
+    final pending = await _localDb.getOperations(
+      uid,
+      statuses: OfflineOverlay.activePendingStatuses,
+    );
+    return OfflineOverlay.applyToProjects(base, pending);
   }
 
   Future<ProjectCostReport> fetchProjectReport(String projectId) async {
-    final res = await _client.rpc('get_project_cost_report', params: {
-      'p_project_id': projectId,
-    });
-    return ProjectCostReport.fromMap(res as Map<String, dynamic>);
+    return OfflineCacheHelper.fetchWithCache<ProjectCostReport>(
+      localDb: _localDb,
+      cacheKey: 'project_report_$projectId',
+      isOnline: _isOnline,
+      fetchRemote: () async {
+        final res = await _client.rpc('get_project_cost_report', params: {
+          'p_project_id': projectId,
+        });
+        return res as Map<String, dynamic>;
+      },
+      parse: (raw) => ProjectCostReport.fromMap(Map<String, dynamic>.from(raw as Map)),
+      emptyFallback: () => ProjectCostReport(
+        projectId: projectId,
+        name: '',
+        currencyCode: 'EGP',
+        status: ProjectStatus.active,
+        trackingMode: ProjectTrackingMode.expenseOnly,
+        totalExpenses: Money.zero(),
+        expenseCount: 0,
+        totalIncome: Money.zero(),
+        incomeCount: 0,
+        netProfit: Money.zero(),
+        byCategory: const [],
+        byAccount: const [],
+        byDate: const [],
+      ),
+    );
   }
 
   Future<String> createProject({
@@ -336,7 +384,11 @@ class ProjectsRepository {
 }
 
 final projectsRepositoryProvider = Provider<ProjectsRepository>((ref) {
-  return ProjectsRepository(ref.watch(supabaseClientProvider));
+  return ProjectsRepository(
+    ref.watch(supabaseClientProvider),
+    ref.watch(localDatabaseProvider),
+    isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
+  );
 });
 
 final projectsListProvider = FutureProvider<List<ProjectSummary>>((ref) async {

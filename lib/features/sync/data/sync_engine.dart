@@ -14,12 +14,14 @@ class SyncSummaryState {
     this.isSyncing = false,
     this.pendingOps = const [],
     this.conflictOps = const [],
+    this.completedSyncRevision = 0,
   });
 
   final bool isOnline;
   final bool isSyncing;
   final List<SyncOperation> pendingOps;
   final List<SyncOperation> conflictOps;
+  final int completedSyncRevision;
 
   int get pendingCount => pendingOps.length;
   int get conflictCount => conflictOps.length;
@@ -30,12 +32,14 @@ class SyncSummaryState {
     bool? isSyncing,
     List<SyncOperation>? pendingOps,
     List<SyncOperation>? conflictOps,
+    int? completedSyncRevision,
   }) {
     return SyncSummaryState(
       isOnline: isOnline ?? this.isOnline,
       isSyncing: isSyncing ?? this.isSyncing,
       pendingOps: pendingOps ?? this.pendingOps,
       conflictOps: conflictOps ?? this.conflictOps,
+      completedSyncRevision: completedSyncRevision ?? this.completedSyncRevision,
     );
   }
 }
@@ -48,17 +52,22 @@ class SyncEngine {
   SyncEngine({
     required this.localDb,
     required this.executeRpc,
+    this.isOnlineCheck,
     Uuid? uuid,
   }) : _uuid = uuid ?? const Uuid();
 
   final LocalDatabase localDb;
   final RemoteRpcExecutor executeRpc;
+  final bool Function()? isOnlineCheck;
   final Uuid _uuid;
+
+  bool get isOnline => isOnlineCheck?.call() ?? true;
 
   static const int maxRetries = 5;
 
   /// Enqueues an operation locally FIRST with a unique idempotency key.
-  /// If [attemptImmediateSync] is true, immediately tries to sync it to Supabase.
+  /// When offline, saves locally in <5ms without waiting on a dead network socket.
+  /// When online and [attemptImmediateSync] is true, immediately tries to sync it to Supabase.
   Future<SyncOperation> enqueueAndTrySync({
     required String userId,
     required SyncOpType type,
@@ -84,7 +93,7 @@ class SyncEngine {
 
     await localDb.upsertOperation(op);
 
-    if (attemptImmediateSync) {
+    if (attemptImmediateSync && isOnline) {
       return await _syncSingle(op);
     }
     return op;
@@ -117,7 +126,7 @@ class SyncEngine {
 
     try {
       final rpcName = _mapRpcName(op.type);
-      await executeRpc(rpcName, op.payload);
+      await executeRpc(rpcName, op.payload).timeout(const Duration(seconds: 8));
       final done = syncing.copyWith(
         status: SyncOpStatus.synced,
         lastError: null,
@@ -203,6 +212,7 @@ final syncEngineProvider = Provider<SyncEngine>((ref) {
   final db = ref.watch(localDatabaseProvider);
   return SyncEngine(
     localDb: db,
+    isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
     executeRpc: (rpcName, params) async {
       await client.rpc(rpcName, params: params);
     },
@@ -211,11 +221,20 @@ final syncEngineProvider = Provider<SyncEngine>((ref) {
 
 class SyncController extends Notifier<SyncSummaryState> {
   StreamSubscription<List<ConnectivityResult>>? _connSub;
+  Timer? _retryTimer;
 
   @override
   SyncSummaryState build() {
     _initConnectivity();
-    ref.onDispose(() => _connSub?.cancel());
+    _retryTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (state.isOnline && state.pendingCount > 0 && !state.isSyncing) {
+        syncNow();
+      }
+    });
+    ref.onDispose(() {
+      _connSub?.cancel();
+      _retryTimer?.cancel();
+    });
     Future.microtask(refreshQueue);
     return const SyncSummaryState();
   }
@@ -233,7 +252,7 @@ class SyncController extends Notifier<SyncSummaryState> {
       final wasOffline = !state.isOnline;
       state = state.copyWith(isOnline: online);
       if (online && wasOffline) {
-        syncNow();
+        syncNow(notifyOnReconnect: true);
       }
     });
   }
@@ -256,16 +275,22 @@ class SyncController extends Notifier<SyncSummaryState> {
     state = state.copyWith(pendingOps: pending, conflictOps: conflicts);
   }
 
-  Future<int> syncNow() async {
+  Future<int> syncNow({bool notifyOnReconnect = false}) async {
     final user = ref.read(currentUserProvider);
     if (user == null || state.isSyncing) return 0;
     state = state.copyWith(isSyncing: true);
+    var count = 0;
     try {
-      final count = await ref.read(syncEngineProvider).syncPendingQueue(user.id);
+      count = await ref.read(syncEngineProvider).syncPendingQueue(user.id);
       await refreshQueue();
       return count;
     } finally {
-      state = state.copyWith(isSyncing: false);
+      state = state.copyWith(
+        isSyncing: false,
+        completedSyncRevision: (count > 0 || notifyOnReconnect)
+            ? state.completedSyncRevision + 1
+            : state.completedSyncRevision,
+      );
     }
   }
 

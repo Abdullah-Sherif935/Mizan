@@ -3,6 +3,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../sync/data/local_database.dart';
+import '../../sync/data/offline_cache_helper.dart';
+import '../../sync/data/sync_engine.dart';
 
 enum RecurringFrequency {
   daily('daily'),
@@ -82,19 +85,33 @@ class RecurringRule {
 }
 
 class RecurringRepository {
-  RecurringRepository(this._client);
+  RecurringRepository(this._client, this._localDb, {this.isOnlineCheck});
   final SupabaseClient _client;
+  final LocalDatabase _localDb;
+  final bool Function()? isOnlineCheck;
+
+  bool get _isOnline => isOnlineCheck?.call() ?? true;
 
   Future<List<RecurringRule>> fetchRules() async {
-    final rows = await _client
-        .from('recurring_transactions')
-        .select()
-        .order('is_active', ascending: false)
-        .order('next_run_date', ascending: true);
-    return (rows as List)
-        .cast<Map<String, dynamic>>()
-        .map(RecurringRule.fromMap)
-        .toList();
+    final uid = _client.auth.currentUser?.id ?? 'anon';
+    return OfflineCacheHelper.fetchWithCache<List<RecurringRule>>(
+      localDb: _localDb,
+      cacheKey: 'recurring_$uid',
+      isOnline: _isOnline,
+      fetchRemote: () async {
+        final rows = await _client
+            .from('recurring_transactions')
+            .select()
+            .order('is_active', ascending: false)
+            .order('next_run_date', ascending: true);
+        return (rows as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map(RecurringRule.fromMap)
+          .toList(),
+      emptyFallback: () => const [],
+    );
   }
 
   Future<void> createRule({
@@ -153,7 +170,11 @@ class RecurringRepository {
 }
 
 final recurringRepositoryProvider = Provider<RecurringRepository>((ref) {
-  return RecurringRepository(ref.watch(supabaseClientProvider));
+  return RecurringRepository(
+    ref.watch(supabaseClientProvider),
+    ref.watch(localDatabaseProvider),
+    isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
+  );
 });
 
 final recurringRulesProvider = FutureProvider<List<RecurringRule>>((ref) async {

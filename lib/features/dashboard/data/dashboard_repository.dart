@@ -2,8 +2,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/money.dart';
+import '../../accounts/domain/account_model.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../categories/data/categories_repository.dart';
+import '../../debts/data/debts_repository.dart';
 import '../../settings/presentation/preferences_controller.dart';
+import '../../sync/data/local_database.dart';
+import '../../sync/data/offline_cache_helper.dart';
+import '../../sync/data/offline_overlay.dart';
+import '../../sync/data/sync_engine.dart';
 
 enum DashboardPeriodMode { monthly, yearly }
 
@@ -166,56 +173,139 @@ class MonthlyCashflowPoint {
 }
 
 class DashboardRepository {
-  DashboardRepository(this._client);
+  DashboardRepository(this._client, this._localDb, {this.isOnlineCheck});
   final SupabaseClient _client;
+  final LocalDatabase _localDb;
+  final bool Function()? isOnlineCheck;
+
+  bool get _isOnline => isOnlineCheck?.call() ?? true;
+
+  String _periodKey(DashboardPeriod period) => period.isAllTime
+      ? 'all_time'
+      : '${period.mode.name}_${period.year}_${period.month}';
 
   Future<DashboardSummary> fetchSummary({
     required String currencyCode,
     required DashboardPeriod period,
   }) async {
-    final res = await _client.rpc('get_dashboard_summary', params: {
-      'p_currency': currencyCode,
-      'p_period_start': period.startUtc.toIso8601String(),
-      'p_period_end': period.endUtc.toIso8601String(),
-    });
-    if (res is Map<String, dynamic>) {
-      return DashboardSummary.fromMap(res);
-    }
-    return DashboardSummary.empty(currencyCode);
+    final uid = _client.auth.currentUser?.id;
+    final base = await OfflineCacheHelper.fetchWithCache<DashboardSummary>(
+      localDb: _localDb,
+      cacheKey: 'dash_summary_${uid ?? 'anon'}_${currencyCode}_${_periodKey(period)}',
+      isOnline: _isOnline,
+      fetchRemote: () async {
+        final res = await _client.rpc('get_dashboard_summary', params: {
+          'p_currency': currencyCode,
+          'p_period_start': period.startUtc.toIso8601String(),
+          'p_period_end': period.endUtc.toIso8601String(),
+        });
+        return res is Map ? Map<String, dynamic>.from(res) : null;
+      },
+      parse: (raw) => DashboardSummary.fromMap(Map<String, dynamic>.from(raw as Map)),
+      emptyFallback: () => DashboardSummary.empty(currencyCode),
+    );
+
+    if (uid == null) return base;
+    final pending = await _localDb.getOperations(
+      uid,
+      statuses: OfflineOverlay.activePendingStatuses,
+    );
+    if (pending.isEmpty) return base;
+
+    final rawAcc = await _localDb.readCache('accounts_${uid}_false');
+    final baseAccounts = rawAcc is List
+        ? rawAcc.cast<Map<String, dynamic>>().map(FinancialAccount.fromMap).toList()
+        : const <FinancialAccount>[];
+    final rawDebts = await _localDb.readCache('debts_$uid');
+    final baseDebts = rawDebts is List
+        ? rawDebts.cast<Map<String, dynamic>>().map(DebtRecord.fromMap).toList()
+        : const <DebtRecord>[];
+
+    return OfflineOverlay.applyToDashboardSummary(
+      base: base,
+      period: period,
+      pendingOps: pending,
+      baseAccounts: baseAccounts,
+      baseDebts: baseDebts,
+    );
   }
 
   Future<List<CategorySpendingSlice>> fetchSpendingByCategory({
     required String currencyCode,
     required DashboardPeriod period,
   }) async {
-    final res = await _client.rpc('get_spending_by_category', params: {
-      'p_currency': currencyCode,
-      'p_period_start': period.startUtc.toIso8601String(),
-      'p_period_end': period.endUtc.toIso8601String(),
-    });
-    return (res as List)
-        .cast<Map<String, dynamic>>()
-        .map((m) => CategorySpendingSlice.fromMap(m, currencyCode))
-        .toList();
+    final uid = _client.auth.currentUser?.id;
+    final base = await OfflineCacheHelper.fetchWithCache<List<CategorySpendingSlice>>(
+      localDb: _localDb,
+      cacheKey: 'dash_spending_${uid ?? 'anon'}_${currencyCode}_${_periodKey(period)}',
+      isOnline: _isOnline,
+      fetchRemote: () async {
+        final res = await _client.rpc('get_spending_by_category', params: {
+          'p_currency': currencyCode,
+          'p_period_start': period.startUtc.toIso8601String(),
+          'p_period_end': period.endUtc.toIso8601String(),
+        });
+        return (res as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map((m) => CategorySpendingSlice.fromMap(m, currencyCode))
+          .toList(),
+      emptyFallback: () => const [],
+    );
+
+    if (uid == null) return base;
+    final pending = await _localDb.getOperations(
+      uid,
+      statuses: OfflineOverlay.activePendingStatuses,
+    );
+    if (pending.isEmpty) return base;
+
+    final rawCats = await _localDb.readCache('categories_${uid}_false');
+    final cats = rawCats is List
+        ? rawCats.cast<Map<String, dynamic>>().map(CategoryModel.fromMap).toList()
+        : const <CategoryModel>[];
+
+    return OfflineOverlay.applyToSpendingByCategory(
+      baseSlices: base,
+      currencyCode: currencyCode,
+      period: period,
+      pendingOps: pending,
+      categories: cats,
+    );
   }
 
   Future<List<MonthlyCashflowPoint>> fetchMonthlySeries({
     required int year,
     required String currencyCode,
   }) async {
-    final res = await _client.rpc('get_monthly_cashflow_series', params: {
-      'p_year': year,
-      'p_currency': currencyCode,
-    });
-    return (res as List)
-        .cast<Map<String, dynamic>>()
-        .map((m) => MonthlyCashflowPoint.fromMap(m, currencyCode))
-        .toList();
+    final uid = _client.auth.currentUser?.id;
+    return OfflineCacheHelper.fetchWithCache<List<MonthlyCashflowPoint>>(
+      localDb: _localDb,
+      cacheKey: 'dash_series_${uid ?? 'anon'}_${currencyCode}_$year',
+      isOnline: _isOnline,
+      fetchRemote: () async {
+        final res = await _client.rpc('get_monthly_cashflow_series', params: {
+          'p_year': year,
+          'p_currency': currencyCode,
+        });
+        return (res as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map((m) => MonthlyCashflowPoint.fromMap(m, currencyCode))
+          .toList(),
+      emptyFallback: () => const [],
+    );
   }
 }
 
 final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
-  return DashboardRepository(ref.watch(supabaseClientProvider));
+  return DashboardRepository(
+    ref.watch(supabaseClientProvider),
+    ref.watch(localDatabaseProvider),
+    isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
+  );
 });
 
 class DashboardPeriodNotifier extends Notifier<DashboardPeriod> {

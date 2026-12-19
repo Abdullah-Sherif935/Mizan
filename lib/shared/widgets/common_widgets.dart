@@ -302,7 +302,9 @@ class SyncStatusBanner extends ConsumerWidget {
     final syncState = ref.watch(syncControllerProvider);
     final l10n = AppLocalizations.of(context);
 
-    if (syncState.isOnline && syncState.pendingCount == 0 && !syncState.hasConflicts) {
+    // Stay invisible during normal offline use & silent background syncing;
+    // only surface a banner if a genuine server sync conflict needs user review.
+    if (!syncState.hasConflicts) {
       return const SizedBox.shrink();
     }
 

@@ -464,15 +464,9 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
       }
       if (mounted) {
         Navigator.of(context).pop(true);
-        if (op.status != SyncOpStatus.synced) {
+        if (op.status == SyncOpStatus.conflict) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                op.status == SyncOpStatus.conflict
-                    ? 'Sync conflict: ${op.lastError}'
-                    : 'Saved locally — queued for offline sync.',
-              ),
-            ),
+            SnackBar(content: Text('Sync conflict: ${op.lastError}')),
           );
         }
       }

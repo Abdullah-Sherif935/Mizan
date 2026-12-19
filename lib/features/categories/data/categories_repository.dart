@@ -2,6 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../sync/data/local_database.dart';
+import '../../sync/data/offline_cache_helper.dart';
+import '../../sync/data/sync_engine.dart';
 
 enum CategoryType {
   income('income'),
@@ -59,22 +62,36 @@ class CategoryModel {
 }
 
 class CategoriesRepository {
-  CategoriesRepository(this._client);
+  CategoriesRepository(this._client, this._localDb, {this.isOnlineCheck});
   final SupabaseClient _client;
+  final LocalDatabase _localDb;
+  final bool Function()? isOnlineCheck;
+
+  bool get _isOnline => isOnlineCheck?.call() ?? true;
 
   Future<List<CategoryModel>> fetchCategories({bool includeArchived = false}) async {
-    var query = _client.from('categories').select();
-    if (!includeArchived) {
-      query = query.eq('is_archived', false);
-    }
-    final rows = await query
-        .order('category_type', ascending: true)
-        .order('sort_order', ascending: true)
-        .order('name', ascending: true);
-    return (rows as List)
-        .cast<Map<String, dynamic>>()
-        .map(CategoryModel.fromMap)
-        .toList();
+    final uid = _client.auth.currentUser?.id ?? 'anon';
+    return OfflineCacheHelper.fetchWithCache<List<CategoryModel>>(
+      localDb: _localDb,
+      cacheKey: 'categories_${uid}_$includeArchived',
+      isOnline: _isOnline,
+      fetchRemote: () async {
+        var query = _client.from('categories').select();
+        if (!includeArchived) {
+          query = query.eq('is_archived', false);
+        }
+        final rows = await query
+            .order('category_type', ascending: true)
+            .order('sort_order', ascending: true)
+            .order('name', ascending: true);
+        return (rows as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map(CategoryModel.fromMap)
+          .toList(),
+      emptyFallback: () => const [],
+    );
   }
 
   Future<CategoryModel> createCategory({
@@ -114,7 +131,11 @@ class CategoriesRepository {
 }
 
 final categoriesRepositoryProvider = Provider<CategoriesRepository>((ref) {
-  return CategoriesRepository(ref.watch(supabaseClientProvider));
+  return CategoriesRepository(
+    ref.watch(supabaseClientProvider),
+    ref.watch(localDatabaseProvider),
+    isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
+  );
 });
 
 final categoriesProvider = FutureProvider<List<CategoryModel>>((ref) async {

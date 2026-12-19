@@ -5,6 +5,11 @@ import 'package:uuid/uuid.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
+import '../../accounts/domain/account_model.dart';
+import '../../categories/data/categories_repository.dart';
+import '../../projects/data/projects_repository.dart';
+import '../../sync/data/offline_cache_helper.dart';
+import '../../sync/data/offline_overlay.dart';
 import '../../sync/data/sync_engine.dart';
 import '../../sync/domain/sync_operation.dart';
 import '../domain/transaction_model.dart';
@@ -70,42 +75,145 @@ class TransactionsRepository {
     return q;
   }
 
-  /// Paginated, database-filtered transaction query (never loads entire history into memory).
+  Future<List<TransactionRecord>> _loadPendingTransactions(
+    String? uid,
+    TransactionFilter filter,
+  ) async {
+    if (uid == null) return const [];
+    final pending = await _syncEngine.localDb.getOperations(
+      uid,
+      statuses: OfflineOverlay.activePendingStatuses,
+    );
+    if (pending.isEmpty) return const [];
+
+    final rawAcc = await _syncEngine.localDb.readCache('accounts_${uid}_false');
+    final accounts = rawAcc is List
+        ? rawAcc.cast<Map<String, dynamic>>().map(FinancialAccount.fromMap).toList()
+        : const <FinancialAccount>[];
+    final rawCats = await _syncEngine.localDb.readCache('categories_${uid}_false');
+    final categories = rawCats is List
+        ? rawCats.cast<Map<String, dynamic>>().map(CategoryModel.fromMap).toList()
+        : const <CategoryModel>[];
+    final rawProjs = await _syncEngine.localDb.readCache('projects_$uid');
+    final projects = rawProjs is List
+        ? rawProjs.cast<Map<String, dynamic>>().map(ProjectSummary.fromMap).toList()
+        : const <ProjectSummary>[];
+
+    final asTxns = OfflineOverlay.pendingAsTransactions(
+      pendingOps: pending,
+      accounts: accounts,
+      categories: categories,
+      projects: projects,
+    );
+    return OfflineOverlay.filterAndSortTransactions(asTxns, filter);
+  }
+
+  Future<void> _mergeIntoLocalSnapshot(String uid, List<Map<String, dynamic>> freshRows) async {
+    if (freshRows.isEmpty) return;
+    final key = 'txns_snapshot_$uid';
+    final existingRaw = await _syncEngine.localDb.readCache(key);
+    final byId = <String, Map<String, dynamic>>{};
+    if (existingRaw is List) {
+      for (final item in existingRaw.cast<Map<String, dynamic>>()) {
+        final id = item['id'] as String?;
+        if (id != null) byId[id] = item;
+      }
+    }
+    for (final row in freshRows) {
+      final id = row['id'] as String?;
+      if (id != null) byId[id] = row;
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) {
+        final da = (a['entry_date'] as String?) ?? '';
+        final db = (b['entry_date'] as String?) ?? '';
+        return db.compareTo(da);
+      });
+    // Keep the most recent 300 transactions locally for instant offline browsing & filtering
+    final capped = merged.length > 300 ? merged.sublist(0, 300) : merged;
+    await _syncEngine.localDb.saveCache(key, capped);
+  }
+
+  Future<List<TransactionRecord>> _loadOfflineFilteredSnapshot(
+    String? uid,
+    TransactionFilter filter,
+  ) async {
+    if (uid == null) return const [];
+    final raw = await _syncEngine.localDb.readCache('txns_snapshot_$uid');
+    final cached = raw is List
+        ? raw.cast<Map<String, dynamic>>().map(TransactionRecord.fromMap).toList()
+        : const <TransactionRecord>[];
+    final pending = await _loadPendingTransactions(uid, filter);
+    return OfflineOverlay.filterAndSortTransactions([...pending, ...cached], filter);
+  }
+
+  /// Paginated, database-filtered transaction query with instant offline snapshot fallback
+  /// and optimistic merging of locally queued offline transactions.
   Future<List<TransactionRecord>> fetchTransactions({
     required TransactionFilter filter,
     int page = 0,
     int pageSize = 25,
   }) async {
-    final query = _applyFilter(
-      _client.from('journal_entries').select(_selectCols),
-      filter,
-    );
+    final uid = _client.auth.currentUser?.id;
 
-    final from = page * pageSize;
-    final to = from + pageSize - 1;
-
-    final String orderCol;
-    final bool ascending;
-    switch (filter.sortOrder) {
-      case TransactionSortOrder.dateDesc:
-        orderCol = 'entry_date';
-        ascending = false;
-      case TransactionSortOrder.dateAsc:
-        orderCol = 'entry_date';
-        ascending = true;
-      case TransactionSortOrder.amountDesc:
-        orderCol = 'amount';
-        ascending = false;
-      case TransactionSortOrder.amountAsc:
-        orderCol = 'amount';
-        ascending = true;
+    if (!_syncEngine.isOnline) {
+      final all = await _loadOfflineFilteredSnapshot(uid, filter);
+      final start = page * pageSize;
+      if (start >= all.length) return const [];
+      final end = (start + pageSize).clamp(0, all.length);
+      return all.sublist(start, end);
     }
 
-    final rows = await query.order(orderCol, ascending: ascending).range(from, to);
-    return (rows as List)
-        .cast<Map<String, dynamic>>()
-        .map(TransactionRecord.fromMap)
-        .toList();
+    try {
+      final query = _applyFilter(
+        _client.from('journal_entries').select(_selectCols),
+        filter,
+      );
+
+      final from = page * pageSize;
+      final to = from + pageSize - 1;
+
+      final String orderCol;
+      final bool ascending;
+      switch (filter.sortOrder) {
+        case TransactionSortOrder.dateDesc:
+          orderCol = 'entry_date';
+          ascending = false;
+        case TransactionSortOrder.dateAsc:
+          orderCol = 'entry_date';
+          ascending = true;
+        case TransactionSortOrder.amountDesc:
+          orderCol = 'amount';
+          ascending = false;
+        case TransactionSortOrder.amountAsc:
+          orderCol = 'amount';
+          ascending = true;
+      }
+
+      final rows = await query
+          .order(orderCol, ascending: ascending)
+          .range(from, to)
+          .timeout(OfflineCacheHelper.defaultTimeout);
+      final maps = (rows as List).cast<Map<String, dynamic>>();
+      if (uid != null && maps.isNotEmpty) {
+        await _mergeIntoLocalSnapshot(uid, maps);
+      }
+
+      final remote = maps.map(TransactionRecord.fromMap).toList();
+      if (page == 0) {
+        final pending = await _loadPendingTransactions(uid, filter);
+        if (pending.isNotEmpty) {
+          return OfflineOverlay.filterAndSortTransactions([...pending, ...remote], filter);
+        }
+      }
+      return remote;
+    } catch (_) {
+      final all = await _loadOfflineFilteredSnapshot(uid, filter);
+      final start = page * pageSize;
+      if (start >= all.length) return const [];
+      final end = (start + pageSize).clamp(0, all.length);
+      return all.sublist(start, end);
+    }
   }
 
   /// Computes exact Decimal total income & expenses across ALL rows matching [filter]
@@ -114,62 +222,116 @@ class TransactionsRepository {
     required TransactionFilter filter,
     required String currencyCode,
   }) async {
-    final query = _applyFilter(
-      _client
-          .from('journal_entries')
-          .select('entry_type, currency_code, amount, fee_amount'),
-      filter,
-      forcePostedOnly: true,
-    );
+    final uid = _client.auth.currentUser?.id;
 
-    final rows = (await query) as List;
-    var income = Money.zero(currencyCode: currencyCode);
-    var expenses = Money.zero(currencyCode: currencyCode);
-
-    for (final raw in rows.cast<Map<String, dynamic>>()) {
-      final rowCur = (raw['currency_code'] as String?) ?? currencyCode;
-      if (rowCur != currencyCode) continue;
-      final type = JournalEntryType.fromDb(raw['entry_type'] as String);
-      final amt = Money.fromDynamic(raw['amount'], currencyCode: currencyCode);
-      final fee = Money.fromDynamic(raw['fee_amount'], currencyCode: currencyCode);
-
-      if (type == JournalEntryType.income) {
-        income = income + amt;
-      } else if (type == JournalEntryType.expense) {
-        expenses = expenses + amt;
-      } else if (type == JournalEntryType.transfer && fee.isPositive) {
-        expenses = expenses + fee;
+    FilteredTransactionTotals computeFromRecords(List<TransactionRecord> records) {
+      var income = Money.zero(currencyCode: currencyCode);
+      var expenses = Money.zero(currencyCode: currencyCode);
+      for (final t in records) {
+        if (t.currencyCode != currencyCode) continue;
+        if (t.entryType == JournalEntryType.income) {
+          income = income + t.amount;
+        } else if (t.entryType == JournalEntryType.expense) {
+          expenses = expenses + t.amount;
+        } else if (t.entryType == JournalEntryType.transfer && t.feeAmount.isPositive) {
+          expenses = expenses + t.feeAmount;
+        }
       }
+      return FilteredTransactionTotals(
+        totalIncome: income,
+        totalExpenses: expenses,
+        matchingCount: records.length,
+      );
     }
 
-    return FilteredTransactionTotals(
-      totalIncome: income,
-      totalExpenses: expenses,
-      matchingCount: rows.length,
-    );
+    if (!_syncEngine.isOnline) {
+      final all = await _loadOfflineFilteredSnapshot(uid, filter);
+      return computeFromRecords(all);
+    }
+
+    try {
+      final query = _applyFilter(
+        _client
+            .from('journal_entries')
+            .select('entry_type, currency_code, amount, fee_amount'),
+        filter,
+        forcePostedOnly: true,
+      );
+
+      final rows = (await query.timeout(OfflineCacheHelper.defaultTimeout)) as List;
+      var income = Money.zero(currencyCode: currencyCode);
+      var expenses = Money.zero(currencyCode: currencyCode);
+
+      for (final raw in rows.cast<Map<String, dynamic>>()) {
+        final rowCur = (raw['currency_code'] as String?) ?? currencyCode;
+        if (rowCur != currencyCode) continue;
+        final type = JournalEntryType.fromDb(raw['entry_type'] as String);
+        final amt = Money.fromDynamic(raw['amount'], currencyCode: currencyCode);
+        final fee = Money.fromDynamic(raw['fee_amount'], currencyCode: currencyCode);
+
+        if (type == JournalEntryType.income) {
+          income = income + amt;
+        } else if (type == JournalEntryType.expense) {
+          expenses = expenses + amt;
+        } else if (type == JournalEntryType.transfer && fee.isPositive) {
+          expenses = expenses + fee;
+        }
+      }
+
+      final pending = await _loadPendingTransactions(uid, filter);
+      final pendingTotals = computeFromRecords(pending);
+      return FilteredTransactionTotals(
+        totalIncome: income + pendingTotals.totalIncome,
+        totalExpenses: expenses + pendingTotals.totalExpenses,
+        matchingCount: rows.length + pendingTotals.matchingCount,
+      );
+    } catch (_) {
+      final all = await _loadOfflineFilteredSnapshot(uid, filter);
+      return computeFromRecords(all);
+    }
   }
 
   Future<List<JournalLineRecord>> fetchJournalLines(String entryId) async {
-    final rows = await _client
-        .from('journal_lines')
-        .select('id, ledger_account_id, debit, credit, currency_code, line_memo, ledger_accounts(name)')
-        .eq('journal_entry_id', entryId)
-        .order('debit', ascending: false);
-    return (rows as List)
-        .cast<Map<String, dynamic>>()
-        .map(JournalLineRecord.fromMap)
-        .toList();
+    if (entryId.startsWith('pending_')) return const [];
+    return OfflineCacheHelper.fetchWithCache<List<JournalLineRecord>>(
+      localDb: _syncEngine.localDb,
+      cacheKey: 'je_lines_$entryId',
+      isOnline: _syncEngine.isOnline,
+      fetchRemote: () async {
+        final rows = await _client
+            .from('journal_lines')
+            .select('id, ledger_account_id, debit, credit, currency_code, line_memo, ledger_accounts(name)')
+            .eq('journal_entry_id', entryId)
+            .order('debit', ascending: false);
+        return (rows as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map(JournalLineRecord.fromMap)
+          .toList(),
+      emptyFallback: () => const [],
+    );
   }
 
   Future<List<AttachmentRecord>> fetchAttachments(String entryId) async {
-    final rows = await _client
-        .from('attachments')
-        .select()
-        .eq('journal_entry_id', entryId);
-    return (rows as List)
-        .cast<Map<String, dynamic>>()
-        .map(AttachmentRecord.fromMap)
-        .toList();
+    if (entryId.startsWith('pending_')) return const [];
+    return OfflineCacheHelper.fetchWithCache<List<AttachmentRecord>>(
+      localDb: _syncEngine.localDb,
+      cacheKey: 'je_atts_$entryId',
+      isOnline: _syncEngine.isOnline,
+      fetchRemote: () async {
+        final rows = await _client
+            .from('attachments')
+            .select()
+            .eq('journal_entry_id', entryId);
+        return (rows as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map(AttachmentRecord.fromMap)
+          .toList(),
+      emptyFallback: () => const [],
+    );
   }
 
   Future<String> createSignedAttachmentUrl(String storagePath) async {

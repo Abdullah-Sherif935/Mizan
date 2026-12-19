@@ -3,6 +3,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../sync/data/local_database.dart';
+import '../../sync/data/offline_cache_helper.dart';
+import '../../sync/data/sync_engine.dart';
 
 class SavingsGoal {
   const SavingsGoal({
@@ -59,19 +62,33 @@ class SavingsGoal {
 }
 
 class SavingsGoalsRepository {
-  SavingsGoalsRepository(this._client);
+  SavingsGoalsRepository(this._client, this._localDb, {this.isOnlineCheck});
   final SupabaseClient _client;
+  final LocalDatabase _localDb;
+  final bool Function()? isOnlineCheck;
+
+  bool get _isOnline => isOnlineCheck?.call() ?? true;
 
   Future<List<SavingsGoal>> fetchGoals() async {
-    final rows = await _client
-        .from('savings_goals')
-        .select()
-        .order('status', ascending: true)
-        .order('target_date', ascending: true, nullsFirst: false);
-    return (rows as List)
-        .cast<Map<String, dynamic>>()
-        .map(SavingsGoal.fromMap)
-        .toList();
+    final uid = _client.auth.currentUser?.id ?? 'anon';
+    return OfflineCacheHelper.fetchWithCache<List<SavingsGoal>>(
+      localDb: _localDb,
+      cacheKey: 'goals_$uid',
+      isOnline: _isOnline,
+      fetchRemote: () async {
+        final rows = await _client
+            .from('savings_goals')
+            .select()
+            .order('status', ascending: true)
+            .order('target_date', ascending: true, nullsFirst: false);
+        return (rows as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map(SavingsGoal.fromMap)
+          .toList(),
+      emptyFallback: () => const [],
+    );
   }
 
   Future<void> createGoal({
@@ -116,7 +133,11 @@ class SavingsGoalsRepository {
 }
 
 final savingsGoalsRepositoryProvider = Provider<SavingsGoalsRepository>((ref) {
-  return SavingsGoalsRepository(ref.watch(supabaseClientProvider));
+  return SavingsGoalsRepository(
+    ref.watch(supabaseClientProvider),
+    ref.watch(localDatabaseProvider),
+    isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
+  );
 });
 
 final savingsGoalsProvider = FutureProvider<List<SavingsGoal>>((ref) async {

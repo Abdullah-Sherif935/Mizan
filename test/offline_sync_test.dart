@@ -1,7 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mizan/domain/financial_engine/ledger_models.dart';
+import 'package:mizan/domain/financial_engine/money.dart';
+import 'package:mizan/features/accounts/domain/account_model.dart';
+import 'package:mizan/features/dashboard/data/dashboard_repository.dart';
+import 'package:mizan/features/debts/data/debts_repository.dart';
+import 'package:mizan/features/projects/data/projects_repository.dart';
 import 'package:mizan/features/sync/data/local_database.dart';
+import 'package:mizan/features/sync/data/offline_cache_helper.dart';
+import 'package:mizan/features/sync/data/offline_overlay.dart';
 import 'package:mizan/features/sync/data/sync_engine.dart';
 import 'package:mizan/features/sync/domain/sync_operation.dart';
+import 'package:mizan/features/transactions/domain/transaction_model.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -126,6 +135,224 @@ void main() {
 
       await localDb.clearCache();
       expect(await localDb.readCache('accounts_user-1_false'), isNull);
+    });
+
+    test('OfflineCacheHelper serves cached data instantaneously when offline without touching network', () async {
+      var remoteCalls = 0;
+      await localDb.saveCache('test_accounts', [
+        {'id': 'acc-1', 'name': 'Bank'},
+      ]);
+
+      final offlineResult = await OfflineCacheHelper.fetchWithCache<List<Map<String, dynamic>>>(
+        localDb: localDb,
+        cacheKey: 'test_accounts',
+        isOnline: false,
+        fetchRemote: () async {
+          remoteCalls++;
+          throw Exception('Should never be called offline');
+        },
+        parse: (raw) => (raw as List).cast<Map<String, dynamic>>(),
+        emptyFallback: () => const [],
+      );
+
+      expect(remoteCalls, 0);
+      expect(offlineResult.length, 1);
+      expect(offlineResult.first['name'], 'Bank');
+    });
+
+    test('OfflineOverlay reflects pending offline Income, Expense, Transfer, Project, & Debt Payment immediately', () async {
+      final now = DateTime.now().toUtc();
+      final engine = SyncEngine(
+        localDb: localDb,
+        isOnlineCheck: () => false,
+        executeRpc: (_, _) async => throw Exception('offline'),
+      );
+
+      final baseAccounts = [
+        FinancialAccount(
+          id: 'acc-bank',
+          userId: 'user-1',
+          ledgerAccountId: 'la-1',
+          name: 'حساب بنكي',
+          type: FinancialAccountType.bank,
+          currencyCode: 'EGP',
+          isLiability: false,
+          openingBalance: Money.zero(),
+          balance: Money.parse('10000'),
+          amountOwed: Money.zero(),
+          isArchived: false,
+          includeInNetWorth: true,
+          icon: 'account_balance',
+          colorHex: '#0F766E',
+          sortOrder: 0,
+          createdAt: now,
+        ),
+        FinancialAccount(
+          id: 'acc-cash',
+          userId: 'user-1',
+          ledgerAccountId: 'la-2',
+          name: 'كاش',
+          type: FinancialAccountType.cash,
+          currencyCode: 'EGP',
+          isLiability: false,
+          openingBalance: Money.zero(),
+          balance: Money.parse('2000'),
+          amountOwed: Money.zero(),
+          isArchived: false,
+          includeInNetWorth: true,
+          icon: 'payments',
+          colorHex: '#059669',
+          sortOrder: 1,
+          createdAt: now,
+        ),
+      ];
+      final baseProjects = [
+        ProjectSummary(
+          id: 'proj-1',
+          name: 'الطابعات',
+          currencyCode: 'EGP',
+          status: ProjectStatus.active,
+          trackingMode: ProjectTrackingMode.incomeAndExpense,
+          colorHex: '#DC2626',
+          totalSpent: Money.parse('1000'),
+          expenseCount: 1,
+          totalIncome: Money.zero(),
+          incomeCount: 0,
+          netProfit: Money.parse('-1000'),
+          createdAt: now,
+        ),
+      ];
+      final baseDebts = [
+        DebtRecord(
+          id: 'debt-1',
+          userId: 'user-1',
+          direction: DebtDirection.iOwe,
+          counterpartyName: 'Mother',
+          originalAmount: Money.parse('5000'),
+          remainingAmount: Money.parse('5000'),
+          currencyCode: 'EGP',
+          status: DebtStatus.open,
+          createdAt: now,
+        ),
+      ];
+      final baseSummary = DashboardSummary(
+        currencyCode: 'EGP',
+        accountAssets: Money.parse('12000'),
+        accountLiabilities: Money.zero(),
+        moneyOwedToMe: Money.zero(),
+        moneyIOwe: Money.parse('5000'),
+        totalAssets: Money.parse('12000'),
+        totalLiabilities: Money.parse('5000'),
+        netWorth: Money.parse('7000'),
+        periodIncome: Money.parse('20000'),
+        periodExpenses: Money.parse('13000'),
+        netCashFlow: Money.parse('7000'),
+      );
+
+      // Enqueue offline operations (instant local save with status = pending, retryCount = 0)
+      final opInc = await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.postIncome,
+        rpcParams: {
+          'p_account_id': 'acc-bank',
+          'p_amount': '3000.0000',
+          'p_project_id': 'proj-1',
+          'p_entry_date': now.toIso8601String(),
+          'p_description': 'دخل طابعات أوفلاين',
+        },
+      );
+      final opExp = await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.postExpense,
+        rpcParams: {
+          'p_account_id': 'acc-cash',
+          'p_amount': '500.0000',
+          'p_project_id': 'proj-1',
+          'p_entry_date': now.toIso8601String(),
+          'p_description': 'حبر أوفلاين',
+        },
+      );
+      await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.postTransfer,
+        rpcParams: {
+          'p_source_account_id': 'acc-bank',
+          'p_destination_account_id': 'acc-cash',
+          'p_amount': '1000.0000',
+          'p_fee_amount': '10.0000',
+          'p_entry_date': now.toIso8601String(),
+          'p_description': 'تحويل كاش',
+        },
+      );
+      await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.recordDebtPayment,
+        rpcParams: {
+          'p_debt_id': 'debt-1',
+          'p_account_id': 'acc-bank',
+          'p_amount': '2000.0000',
+          'p_payment_date': now.toIso8601String(),
+        },
+      );
+
+      expect(opInc.status, SyncOpStatus.pending);
+      expect(opInc.retryCount, 0);
+      expect(opExp.status, SyncOpStatus.pending);
+
+      final pending = await localDb.getOperations(
+        'user-1',
+        statuses: OfflineOverlay.activePendingStatuses,
+      );
+      expect(pending.length, 4);
+
+      // 1. Accounts updated immediately:
+      // Bank = 10000 + 3000 - 1010 - 2000 = 9990
+      // Cash = 2000 - 500 + 1000 = 2500
+      final accounts = OfflineOverlay.applyToAccounts(baseAccounts, pending, baseDebts: baseDebts);
+      expect(accounts[0].balance.toDbString(), '9990.0000');
+      expect(accounts[1].balance.toDbString(), '2500.0000');
+
+      // 2. Debts updated immediately: remaining = 5000 - 2000 = 3000 (partiallyPaid)
+      final debts = OfflineOverlay.applyToDebts(baseDebts, pending);
+      expect(debts.first.remainingAmount.toDbString(), '3000.0000');
+      expect(debts.first.status, DebtStatus.partiallyPaid);
+
+      // 3. Projects updated immediately: income = 3000, spent = 1500, netProfit = +1500
+      final projects = OfflineOverlay.applyToProjects(baseProjects, pending);
+      expect(projects.first.totalIncome.toDbString(), '3000.0000');
+      expect(projects.first.totalSpent.toDbString(), '1500.0000');
+      expect(projects.first.netProfit.toDbString(), '1500.0000');
+
+      // 4. Dashboard Summary updated immediately:
+      // Total Assets = 9990 + 2500 = 12490; Liabilities = 3000; Net Worth = 9490
+      // Period Income = 23000; Period Expenses = 13510 (includes 10 fee); Net Cash Flow = 9490
+      final summary = OfflineOverlay.applyToDashboardSummary(
+        base: baseSummary,
+        period: DashboardPeriod.allTime,
+        pendingOps: pending,
+        baseAccounts: baseAccounts,
+        baseDebts: baseDebts,
+      );
+      expect(summary.totalAssets.toDbString(), '12490.0000');
+      expect(summary.totalLiabilities.toDbString(), '3000.0000');
+      expect(summary.netWorth.toDbString(), '9490.0000');
+      expect(summary.periodIncome.toDbString(), '23000.0000');
+      expect(summary.periodExpenses.toDbString(), '13510.0000');
+
+      // 5. Pending transactions appear immediately and filter cleanly by project
+      final pendingTxns = OfflineOverlay.pendingAsTransactions(
+        pendingOps: pending,
+        accounts: baseAccounts,
+        categories: const [],
+        projects: baseProjects,
+      );
+      expect(pendingTxns.length, 3); // income + expense + transfer
+      final projOnly = OfflineOverlay.filterAndSortTransactions(
+        pendingTxns,
+        const TransactionFilter(projectId: 'proj-1'),
+      );
+      expect(projOnly.length, 2);
+      expect(projOnly.every((t) => t.isPendingLocal), isTrue);
     });
   });
 }

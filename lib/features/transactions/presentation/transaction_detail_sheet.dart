@@ -5,6 +5,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../sync/data/sync_engine.dart';
 import '../data/transactions_repository.dart';
 import '../domain/transaction_model.dart';
 import 'add_transaction_sheet.dart';
@@ -42,10 +43,15 @@ class _TransactionDetailSheetState extends ConsumerState<TransactionDetailSheet>
 
     setState(() => _reversing = true);
     try {
-      await ref.read(transactionsRepositoryProvider).reverseEntry(
-            entryId: widget.transaction.id,
-            reason: 'Deleted/cancelled by user',
-          );
+      if (widget.transaction.isPendingLocal && widget.transaction.id.startsWith('pending_')) {
+        final opId = widget.transaction.id.substring('pending_'.length);
+        await ref.read(syncControllerProvider.notifier).discardConflict(opId);
+      } else {
+        await ref.read(transactionsRepositoryProvider).reverseEntry(
+              entryId: widget.transaction.id,
+              reason: 'Deleted/cancelled by user',
+            );
+      }
       invalidateFinancialProviders(ref);
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -80,6 +86,7 @@ class _TransactionDetailSheetState extends ConsumerState<TransactionDetailSheet>
 
     final canDelete = !txn.isReversed && txn.entryType != JournalEntryType.reversal;
     final canEdit = canDelete &&
+        !txn.isPendingLocal &&
         const [
           JournalEntryType.income,
           JournalEntryType.expense,
