@@ -24,6 +24,7 @@ Future<void> showProjectFormSheet(
   );
   String currency = existing?.currencyCode ?? defaultCur;
   ProjectStatus status = existing?.status ?? ProjectStatus.active;
+  ProjectTrackingMode trackingMode = existing?.trackingMode ?? ProjectTrackingMode.expenseOnly;
   String colorHex = existing?.colorHex ?? '#0284C7';
 
   const palette = ['#0284C7', '#0F766E', '#D97706', '#7C3AED', '#DC2626', '#059669'];
@@ -68,6 +69,62 @@ Future<void> showProjectFormSheet(
               TextField(
                 controller: nameCtrl,
                 decoration: InputDecoration(labelText: l10n.t('project_name')),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                l10n.t('project_tracking_mode'),
+                style: Theme.of(ctx).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<ProjectTrackingMode>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment<ProjectTrackingMode>(
+                    value: ProjectTrackingMode.expenseOnly,
+                    icon: const Icon(Icons.trending_down_rounded, size: 18),
+                    label: Text(l10n.t('project_mode_expense_only')),
+                  ),
+                  ButtonSegment<ProjectTrackingMode>(
+                    value: ProjectTrackingMode.incomeAndExpense,
+                    icon: const Icon(Icons.swap_vert_rounded, size: 18),
+                    label: Text(l10n.t('project_mode_income_and_expense')),
+                  ),
+                ],
+                selected: {trackingMode},
+                onSelectionChanged: (sel) => setS(() => trackingMode = sel.first),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: (trackingMode.supportsIncome ? AppColors.income : Theme.of(ctx).colorScheme.primary)
+                      .withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      trackingMode.supportsIncome
+                          ? Icons.trending_up_rounded
+                          : Icons.info_outline_rounded,
+                      size: 16,
+                      color: trackingMode.supportsIncome
+                          ? AppColors.income
+                          : Theme.of(ctx).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        trackingMode.supportsIncome
+                            ? l10n.t('project_mode_both_hint')
+                            : l10n.t('project_mode_expense_hint'),
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               Row(
@@ -157,6 +214,7 @@ Future<void> showProjectFormSheet(
                       currencyCode: currency,
                       description: descCtrl.text,
                       budgetAmount: budget,
+                      trackingMode: trackingMode,
                       colorHex: colorHex,
                     );
                   } else {
@@ -166,6 +224,7 @@ Future<void> showProjectFormSheet(
                       description: descCtrl.text,
                       budgetAmount: budget,
                       status: status,
+                      trackingMode: trackingMode,
                       colorHex: colorHex,
                     );
                   }
@@ -246,17 +305,50 @@ class ProjectsScreen extends ConsumerWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  p.name,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium
-                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        p.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium
+                                            ?.copyWith(fontWeight: FontWeight.w700),
+                                      ),
+                                    ),
+                                    if (p.trackingMode.supportsIncome) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.income.withValues(alpha: 0.14),
+                                          borderRadius: BorderRadius.circular(20),
+                                          border: Border.all(
+                                            color: AppColors.income.withValues(alpha: 0.35),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          l10n.t('project_mode_income_and_expense'),
+                                          style: const TextStyle(
+                                            color: AppColors.income,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                                 Text(
-                                  l10n.isArabic
-                                      ? '$statusLabel • ${p.expenseCount} مصروف • ${p.currencyCode}'
-                                      : '$statusLabel • ${p.expenseCount} expense(s) • ${p.currencyCode}',
+                                  p.trackingMode.supportsIncome
+                                      ? (l10n.isArabic
+                                          ? '$statusLabel • ${p.incomeCount} دخل • ${p.expenseCount} مصروف • ${p.currencyCode}'
+                                          : '$statusLabel • ${p.incomeCount} income • ${p.expenseCount} expense • ${p.currencyCode}')
+                                      : (l10n.isArabic
+                                          ? '$statusLabel • ${p.expenseCount} مصروف • ${p.currencyCode}'
+                                          : '$statusLabel • ${p.expenseCount} expense(s) • ${p.currencyCode}'),
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                               ],
@@ -270,31 +362,89 @@ class ProjectsScreen extends ConsumerWidget {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(l10n.t('total_project_expenses'),
-                                  style: Theme.of(context).textTheme.bodySmall),
-                              AmountText(money: p.totalSpent, color: accent),
-                            ],
-                          ),
-                          if (p.budgetAmount != null)
+                      if (p.trackingMode.supportsIncome) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(l10n.t('project_income'),
+                                      style: Theme.of(context).textTheme.bodySmall),
+                                  AmountText(
+                                    money: p.totalIncome,
+                                    color: AppColors.income,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(l10n.t('expenses'),
+                                      style: Theme.of(context).textTheme.bodySmall),
+                                  AmountText(
+                                    money: p.totalSpent,
+                                    color: AppColors.expense,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(l10n.t('project_net_profit'),
+                                      style: Theme.of(context).textTheme.bodySmall),
+                                  AmountText(
+                                    money: p.netProfit,
+                                    signed: true,
+                                    colorize: true,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ] else
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
                             Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(l10n.t('budgets'),
+                                Text(l10n.t('total_project_expenses'),
                                     style: Theme.of(context).textTheme.bodySmall),
-                                AmountText(
-                                  money: p.budgetAmount!,
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
+                                AmountText(money: p.totalSpent, color: accent),
                               ],
                             ),
-                        ],
-                      ),
+                            if (p.budgetAmount != null)
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(l10n.t('budgets'),
+                                      style: Theme.of(context).textTheme.bodySmall),
+                                  AmountText(
+                                    money: p.budgetAmount!,
+                                    style: Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
                       if (p.budgetUsageRatio != null) ...[
                         const SizedBox(height: 8),
                         ClipRRect(

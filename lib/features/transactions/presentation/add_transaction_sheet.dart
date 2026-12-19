@@ -345,7 +345,10 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
               (targetType == JournalEntryType.expense || targetType == JournalEntryType.income)
                   ? _categoryId
                   : null,
-          projectId: targetType == JournalEntryType.expense ? _projectId : null,
+          projectId:
+              (targetType == JournalEntryType.expense || targetType == JournalEntryType.income)
+                  ? _projectId
+                  : null,
           adjustmentDirection: _adjDirection,
           entryDate: _entryDate,
           description: _descCtrl.text,
@@ -387,6 +390,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
             accountId: acc.id,
             amount: amount,
             categoryId: _categoryId,
+            projectId: _projectId,
             entryDate: _entryDate,
             description: _descCtrl.text,
             notes: _notesCtrl.text,
@@ -513,7 +517,10 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
               ? categories.where((c) => c.type == CategoryType.income).toList()
               : categories.where((c) => c.type == CategoryType.expense).toList();
           final eligibleProjects = (activeProjectsAsync.asData?.value ?? [])
-              .where((p) => p.currencyCode == activeAcc.currencyCode)
+              .where((p) =>
+                  p.currencyCode == activeAcc.currencyCode &&
+                  (_tabCtrl.index == 0 ||
+                      (_tabCtrl.index == 1 && p.trackingMode.supportsIncome)))
               .toList();
           if (activeProjectsAsync.hasValue &&
               _projectId != null &&
@@ -682,9 +689,13 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
                     ),
                     const SizedBox(height: 12),
                   ],
-                  if (_tabCtrl.index == 0 && eligibleProjects.isNotEmpty) ...[
+                  if ((_tabCtrl.index == 0 || _tabCtrl.index == 1) &&
+                      eligibleProjects.isNotEmpty) ...[
                     DropdownButtonFormField<String?>(
-                      initialValue: _projectId,
+                      key: ValueKey('proj_${_tabCtrl.index}_${_projectId ?? 'none'}_${eligibleProjects.length}'),
+                      initialValue: eligibleProjects.any((p) => p.id == _projectId)
+                          ? _projectId
+                          : null,
                       decoration: InputDecoration(
                         labelText: l10n.t('project_optional'),
                         prefixIcon: const Icon(Icons.architecture_outlined),

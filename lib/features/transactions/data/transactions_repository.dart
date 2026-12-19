@@ -209,6 +209,7 @@ class TransactionsRepository {
     required String accountId,
     required Money amount,
     String? categoryId,
+    String? projectId,
     required DateTime entryDate,
     String description = '',
     String? notes,
@@ -223,6 +224,7 @@ class TransactionsRepository {
         'p_entry_date': entryDate.toUtc().toIso8601String(),
         'p_description': description.trim(),
         'p_notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+        'p_project_id': projectId,
       },
     );
   }
@@ -328,7 +330,10 @@ class TransactionsRepository {
       'p_entry_date': entryDate.toUtc().toIso8601String(),
       'p_description': description.trim(),
       'p_notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
-      'p_project_id': entryType == JournalEntryType.expense ? projectId : null,
+      'p_project_id': (entryType == JournalEntryType.expense ||
+              entryType == JournalEntryType.income)
+          ? projectId
+          : null,
     });
     return res.toString();
   }

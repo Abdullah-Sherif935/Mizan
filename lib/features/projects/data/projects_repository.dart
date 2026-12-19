@@ -20,7 +20,23 @@ enum ProjectStatus {
   }
 }
 
-/// Cost-tracking dimension ONLY. A Project is NOT a financial account, holds no money,
+enum ProjectTrackingMode {
+  expenseOnly('expense_only'),
+  incomeAndExpense('income_and_expense');
+
+  const ProjectTrackingMode(this.dbValue);
+  final String dbValue;
+
+  bool get supportsIncome => this == ProjectTrackingMode.incomeAndExpense;
+
+  static ProjectTrackingMode fromDb(String? v) {
+    return v == 'income_and_expense'
+        ? ProjectTrackingMode.incomeAndExpense
+        : ProjectTrackingMode.expenseOnly;
+  }
+}
+
+/// Cost & P&L tracking dimension ONLY. A Project is NOT a financial account, holds no money,
 /// and never generates account balances or transfers.
 class ProjectSummary {
   const ProjectSummary({
@@ -28,9 +44,13 @@ class ProjectSummary {
     required this.name,
     required this.currencyCode,
     required this.status,
+    required this.trackingMode,
     required this.colorHex,
     required this.totalSpent,
     required this.expenseCount,
+    required this.totalIncome,
+    required this.incomeCount,
+    required this.netProfit,
     required this.createdAt,
     this.description,
     this.budgetAmount,
@@ -45,11 +65,15 @@ class ProjectSummary {
   final String currencyCode;
   final Money? budgetAmount;
   final ProjectStatus status;
+  final ProjectTrackingMode trackingMode;
   final String colorHex;
   final DateTime? startDate;
   final DateTime? targetEndDate;
   final Money totalSpent;
   final int expenseCount;
+  final Money totalIncome;
+  final int incomeCount;
+  final Money netProfit;
   final Money? remainingBudget;
   final DateTime createdAt;
 
@@ -64,6 +88,8 @@ class ProjectSummary {
 
   factory ProjectSummary.fromMap(Map<String, dynamic> map) {
     final cur = (map['currency_code'] as String?) ?? 'EGP';
+    final spent = Money.fromDynamic(map['total_spent'], currencyCode: cur);
+    final inc = Money.fromDynamic(map['total_income'] ?? 0, currencyCode: cur);
     return ProjectSummary(
       id: map['id'] as String,
       name: map['name'] as String,
@@ -73,12 +99,18 @@ class ProjectSummary {
           ? Money.fromDynamic(map['budget_amount'], currencyCode: cur)
           : null,
       status: ProjectStatus.fromDb((map['status'] as String?) ?? 'active'),
+      trackingMode: ProjectTrackingMode.fromDb(map['tracking_mode'] as String?),
       colorHex: (map['color_hex'] as String?) ?? '#0284C7',
       startDate: map['start_date'] != null ? DateTime.parse(map['start_date'] as String) : null,
       targetEndDate:
           map['target_end_date'] != null ? DateTime.parse(map['target_end_date'] as String) : null,
-      totalSpent: Money.fromDynamic(map['total_spent'], currencyCode: cur),
+      totalSpent: spent,
       expenseCount: (map['expense_count'] as num?)?.toInt() ?? 0,
+      totalIncome: inc,
+      incomeCount: (map['income_count'] as num?)?.toInt() ?? 0,
+      netProfit: map['net_profit'] != null
+          ? Money.fromDynamic(map['net_profit'], currencyCode: cur)
+          : (inc - spent),
       remainingBudget: map['remaining_budget'] != null
           ? Money.fromDynamic(map['remaining_budget'], currencyCode: cur)
           : null,
@@ -126,8 +158,12 @@ class ProjectCostReport {
     required this.name,
     required this.currencyCode,
     required this.status,
+    required this.trackingMode,
     required this.totalExpenses,
     required this.expenseCount,
+    required this.totalIncome,
+    required this.incomeCount,
+    required this.netProfit,
     required this.byCategory,
     required this.byAccount,
     required this.byDate,
@@ -141,9 +177,13 @@ class ProjectCostReport {
   final String? description;
   final String currencyCode;
   final ProjectStatus status;
+  final ProjectTrackingMode trackingMode;
   final Money? budgetAmount;
   final Money totalExpenses;
   final int expenseCount;
+  final Money totalIncome;
+  final int incomeCount;
+  final Money netProfit;
   final Money? remainingBudget;
   final List<ProjectBreakdownItem> byCategory;
   final List<ProjectBreakdownItem> byAccount;
@@ -183,17 +223,26 @@ class ProjectCostReport {
             ))
         .toList();
 
+    final exp = Money.fromDynamic(map['total_expenses'], currencyCode: cur);
+    final inc = Money.fromDynamic(map['total_income'] ?? 0, currencyCode: cur);
+
     return ProjectCostReport(
       projectId: map['project_id'] as String,
       name: map['name'] as String,
       description: map['description'] as String?,
       currencyCode: cur,
       status: ProjectStatus.fromDb((map['status'] as String?) ?? 'active'),
+      trackingMode: ProjectTrackingMode.fromDb(map['tracking_mode'] as String?),
       budgetAmount: map['budget_amount'] != null
           ? Money.fromDynamic(map['budget_amount'], currencyCode: cur)
           : null,
-      totalExpenses: Money.fromDynamic(map['total_expenses'], currencyCode: cur),
+      totalExpenses: exp,
       expenseCount: (map['expense_count'] as num?)?.toInt() ?? 0,
+      totalIncome: inc,
+      incomeCount: (map['income_count'] as num?)?.toInt() ?? 0,
+      netProfit: map['net_profit'] != null
+          ? Money.fromDynamic(map['net_profit'], currencyCode: cur)
+          : (inc - exp),
       remainingBudget: map['remaining_budget'] != null
           ? Money.fromDynamic(map['remaining_budget'], currencyCode: cur)
           : null,
@@ -227,6 +276,7 @@ class ProjectsRepository {
     required String userId,
     required String name,
     required String currencyCode,
+    ProjectTrackingMode trackingMode = ProjectTrackingMode.expenseOnly,
     String? description,
     Money? budgetAmount,
     String colorHex = '#0284C7',
@@ -242,6 +292,7 @@ class ProjectsRepository {
           'currency_code': currencyCode.toUpperCase(),
           'budget_amount': budgetAmount?.toDbString(),
           'status': ProjectStatus.active.dbValue,
+          'tracking_mode': trackingMode.dbValue,
           'color_hex': colorHex,
           'start_date': startDate?.toIso8601String().split('T').first,
           'target_end_date': targetEndDate?.toIso8601String().split('T').first,
@@ -257,6 +308,7 @@ class ProjectsRepository {
     String? description,
     Money? budgetAmount,
     required ProjectStatus status,
+    ProjectTrackingMode? trackingMode,
     String? colorHex,
   }) async {
     await _client.from('projects').update({
@@ -264,6 +316,7 @@ class ProjectsRepository {
       'description': description?.trim().isEmpty == true ? null : description?.trim(),
       'budget_amount': budgetAmount?.toDbString(),
       'status': status.dbValue,
+      if (trackingMode != null) 'tracking_mode': trackingMode.dbValue,
       'color_hex': ?colorHex,
     }).eq('id', projectId);
   }

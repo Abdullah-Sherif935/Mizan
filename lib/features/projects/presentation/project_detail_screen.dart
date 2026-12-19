@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../transactions/data/transactions_repository.dart';
 import '../../transactions/domain/transaction_model.dart';
@@ -83,7 +84,11 @@ class ProjectDetailScreen extends ConsumerWidget {
                     ref.invalidate(_projectTransactionsProvider(projectId));
                   },
                   icon: const Icon(Icons.add),
-                  label: Text(l10n.t('expense')),
+                  label: Text(
+                    report.trackingMode.supportsIncome
+                        ? l10n.t('add_transaction')
+                        : l10n.t('expense'),
+                  ),
                 ),
           body: RefreshIndicator(
             onRefresh: () async {
@@ -111,29 +116,118 @@ class ProjectDetailScreen extends ConsumerWidget {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            l10n.t('total_project_expenses'),
+                            report.trackingMode.supportsIncome
+                                ? l10n.t('project_net_profit')
+                                : l10n.t('total_project_expenses'),
                             style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600),
                           ),
-                          Chip(
-                            label: Text(
-                              l10n.t('project_status_${report.status.dbValue}'),
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                            ),
-                            visualDensity: VisualDensity.compact,
+                          Wrap(
+                            spacing: 6,
+                            children: [
+                              if (report.trackingMode.supportsIncome)
+                                Chip(
+                                  label: Text(
+                                    l10n.t('project_mode_income_and_expense'),
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              Chip(
+                                label: Text(
+                                  l10n.t('project_status_${report.status.dbValue}'),
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
                           ),
                         ],
                       ),
                       const SizedBox(height: 6),
                       AmountText(
-                        money: report.totalExpenses,
+                        money: report.trackingMode.supportsIncome
+                            ? report.netProfit
+                            : report.totalExpenses,
+                        signed: report.trackingMode.supportsIncome,
                         color: Colors.white,
                         style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '${report.expenseCount} expense(s) • ${report.currencyCode}',
-                        style: const TextStyle(color: Colors.white70, fontSize: 13),
-                      ),
+                      if (report.trackingMode.supportsIncome) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      l10n.t('project_income'),
+                                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    AmountText(
+                                      money: report.totalIncome,
+                                      color: const Color(0xFF86EFAC),
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(fontWeight: FontWeight.w800),
+                                    ),
+                                    Text(
+                                      l10n.isArabic
+                                          ? '${report.incomeCount} عملية دخل'
+                                          : '${report.incomeCount} income(s)',
+                                      style: const TextStyle(color: Colors.white70, fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                width: 1,
+                                height: 38,
+                                color: Colors.white24,
+                                margin: const EdgeInsets.symmetric(horizontal: 12),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      l10n.t('total_project_expenses'),
+                                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    AmountText(
+                                      money: report.totalExpenses,
+                                      color: const Color(0xFFFCA5A5),
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(fontWeight: FontWeight.w800),
+                                    ),
+                                    Text(
+                                      l10n.isArabic
+                                          ? '${report.expenseCount} مصروف'
+                                          : '${report.expenseCount} expense(s)',
+                                      style: const TextStyle(color: Colors.white70, fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          l10n.isArabic
+                              ? '${report.expenseCount} مصروف • ${report.currencyCode}'
+                              : '${report.expenseCount} expense(s) • ${report.currencyCode}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                      ],
                       if (report.budgetAmount != null && report.remainingBudget != null) ...[
                         const SizedBox(height: 10),
                         Text(
@@ -155,7 +249,9 @@ class ProjectDetailScreen extends ConsumerWidget {
                 const SizedBox(height: 8),
                 MizanCard(
                   child: report.byCategory.isEmpty
-                      ? const Text('No project expenses recorded yet.')
+                      ? Text(l10n.isArabic
+                          ? 'لم يتم تسجيل مصروفات لهذا المشروع بعد.'
+                          : 'No project expenses recorded yet.')
                       : Column(
                           children: report.byCategory.map((c) {
                             final color = AppColors.parseHex(c.colorHex);
@@ -169,7 +265,9 @@ class ProjectDetailScreen extends ConsumerWidget {
                               ),
                               title: Text(c.localizedLabel(l10n.isArabic),
                                   style: const TextStyle(fontWeight: FontWeight.w600)),
-                              subtitle: Text('${c.txCount} expense(s)'),
+                              subtitle: Text(l10n.isArabic
+                                  ? '${c.txCount} مصروف'
+                                  : '${c.txCount} expense(s)'),
                               trailing: AmountText(money: c.totalAmount, style: theme.textTheme.titleSmall),
                             );
                           }).toList(),
@@ -185,7 +283,9 @@ class ProjectDetailScreen extends ConsumerWidget {
                 const SizedBox(height: 8),
                 MizanCard(
                   child: report.byAccount.isEmpty
-                      ? const Text('No accounts charged yet.')
+                      ? Text(l10n.isArabic
+                          ? 'لم يتم الصرف من أي حساب بعد.'
+                          : 'No accounts charged yet.')
                       : Column(
                           children: report.byAccount.map((a) {
                             final color = AppColors.parseHex(a.colorHex);
@@ -194,7 +294,9 @@ class ProjectDetailScreen extends ConsumerWidget {
                               contentPadding: EdgeInsets.zero,
                               leading: Icon(Icons.account_balance_wallet_outlined, color: color),
                               title: Text(a.label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                              subtitle: Text('${a.txCount} payment(s)'),
+                              subtitle: Text(l10n.isArabic
+                                  ? '${a.txCount} عملية دفع'
+                                  : '${a.txCount} payment(s)'),
                               trailing: AmountText(money: a.totalAmount, style: theme.textTheme.titleSmall),
                             );
                           }).toList(),
@@ -217,7 +319,9 @@ class ProjectDetailScreen extends ConsumerWidget {
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.calendar_today_outlined, size: 18),
                           title: Text(DateFormat.yMMMd(l10n.locale.languageCode).format(d.date)),
-                          subtitle: Text('${d.txCount} expense(s)'),
+                          subtitle: Text(l10n.isArabic
+                              ? '${d.txCount} مصروف'
+                              : '${d.txCount} expense(s)'),
                           trailing: AmountText(money: d.totalAmount, style: theme.textTheme.titleSmall),
                         );
                       }).toList(),
@@ -259,12 +363,37 @@ class ProjectDetailScreen extends ConsumerWidget {
                             },
                             child: Row(
                               children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: (t.entryType == JournalEntryType.income
+                                            ? AppColors.income
+                                            : AppColors.expense)
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    t.entryType == JournalEntryType.income
+                                        ? Icons.south_west_rounded
+                                        : Icons.north_east_rounded,
+                                    size: 18,
+                                    color: t.entryType == JournalEntryType.income
+                                        ? AppColors.income
+                                        : AppColors.expense,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        t.description.isEmpty ? 'Project Expense' : t.description,
+                                        t.description.isEmpty
+                                            ? (t.entryType == JournalEntryType.income
+                                                ? l10n.t('income')
+                                                : l10n.t('expense'))
+                                            : t.description,
                                         style: theme.textTheme.titleSmall
                                             ?.copyWith(fontWeight: FontWeight.w700),
                                       ),
@@ -276,7 +405,12 @@ class ProjectDetailScreen extends ConsumerWidget {
                                     ],
                                   ),
                                 ),
-                                AmountText(money: t.amount, color: AppColors.expense),
+                                AmountText(
+                                  money: t.amount,
+                                  color: t.entryType == JournalEntryType.income
+                                      ? AppColors.income
+                                      : AppColors.expense,
+                                ),
                               ],
                             ),
                           ),
