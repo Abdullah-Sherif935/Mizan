@@ -34,17 +34,13 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final prefs = ref.watch(preferencesProvider);
-    final period = ref.watch(dashboardPeriodProvider);
-    final summaryAsync = ref.watch(dashboardSummaryProvider);
+    final summaryAsync = ref.watch(homeDashboardSummaryProvider);
     final accountsAsync = ref.watch(activeAccountsProvider);
-    final spendingAsync = ref.watch(spendingByCategoryProvider);
-    final seriesAsync = ref.watch(monthlyCashflowSeriesProvider);
+    final spendingAsync = ref.watch(homeSpendingByCategoryProvider);
+    final seriesAsync = ref.watch(homeMonthlyCashflowSeriesProvider);
     final recentAsync = ref.watch(_recentTransactionsProvider);
     final theme = Theme.of(context);
-
-    final periodLabel = period.mode == DashboardPeriodMode.monthly
-        ? DateFormat.yMMMM(l10n.locale.languageCode).format(DateTime(period.year, period.month))
-        : '${period.year}';
+    final currentYear = DateTime.now().year;
 
     return Scaffold(
       appBar: AppBar(
@@ -78,19 +74,9 @@ class DashboardScreen extends ConsumerWidget {
           ref.invalidate(_recentTransactionsProvider);
         },
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 108),
           children: [
-            // Period Selector Bar (Monthly / Yearly + arrows)
-            MizanPeriodSwitcherBar(
-              mode: period.mode,
-              periodLabel: periodLabel,
-              onModeChanged: (m) => ref.read(dashboardPeriodProvider.notifier).setMode(m),
-              onPrevious: () => ref.read(dashboardPeriodProvider.notifier).previous(),
-              onNext: () => ref.read(dashboardPeriodProvider.notifier).next(),
-            ),
-            const SizedBox(height: 12),
-
-            // Net Worth Hero Card + Position Metrics
+            // Net Worth Hero Card + All-Time Position & Cash Flow Metrics
             summaryAsync.when(
               loading: () => const MizanCard(
                 padding: EdgeInsets.all(28),
@@ -98,7 +84,7 @@ class DashboardScreen extends ConsumerWidget {
               ),
               error: (e, _) => ErrorStateView(
                 message: e.toString(),
-                onRetry: () => ref.invalidate(dashboardSummaryProvider),
+                onRetry: () => ref.invalidate(homeDashboardSummaryProvider),
               ),
               data: (summary) => Column(
                 children: [
@@ -390,8 +376,9 @@ class DashboardScreen extends ConsumerWidget {
                     isArabic: l10n.isArabic,
                   );
                   final cashflowCard = _CashflowBarChartCard(
-                    title: '${l10n.t('income_vs_expenses')} (${period.year})',
+                    title: '${l10n.t('income_vs_expenses')} ($currentYear)',
                     asyncSeries: seriesAsync,
+                    isArabic: l10n.isArabic,
                   );
                   if (constraints.maxWidth >= 820) {
                     return Row(
@@ -592,9 +579,13 @@ class _SpendingChartCard extends StatelessWidget {
             error: (e, _) => Text(e.toString()),
             data: (slices) {
               if (slices.isEmpty) {
-                return const SizedBox(
+                return SizedBox(
                   height: 140,
-                  child: Center(child: Text('No expenses recorded in this period.')),
+                  child: Center(
+                    child: Text(
+                      isArabic ? 'لا توجد مصروفات مسجلة بعد.' : 'No expenses recorded yet.',
+                    ),
+                  ),
                 );
               }
               return Column(
@@ -653,10 +644,12 @@ class _CashflowBarChartCard extends StatelessWidget {
   const _CashflowBarChartCard({
     required this.title,
     required this.asyncSeries,
+    required this.isArabic,
   });
 
   final String title;
   final AsyncValue<List<MonthlyCashflowPoint>> asyncSeries;
+  final bool isArabic;
 
   @override
   Widget build(BuildContext context) {
@@ -671,7 +664,12 @@ class _CashflowBarChartCard extends StatelessWidget {
             error: (e, _) => Text(e.toString()),
             data: (series) {
               if (series.isEmpty) {
-                return const SizedBox(height: 140, child: Center(child: Text('No data yet.')));
+                return SizedBox(
+                  height: 140,
+                  child: Center(
+                    child: Text(isArabic ? 'لا توجد بيانات بعد.' : 'No data yet.'),
+                  ),
+                );
               }
               return SizedBox(
                 height: 210,

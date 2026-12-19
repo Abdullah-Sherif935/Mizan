@@ -12,25 +12,39 @@ class DashboardPeriod {
     required this.mode,
     required this.year,
     required this.month,
+    this.isAllTime = false,
   });
+
+  static const DashboardPeriod allTime = DashboardPeriod(
+    mode: DashboardPeriodMode.yearly,
+    year: 2000,
+    month: 1,
+    isAllTime: true,
+  );
 
   final DashboardPeriodMode mode;
   final int year;
   final int month;
+  final bool isAllTime;
 
-  DateTime get startUtc => mode == DashboardPeriodMode.monthly
-      ? DateTime.utc(year, month, 1)
-      : DateTime.utc(year, 1, 1);
+  DateTime get startUtc => isAllTime
+      ? DateTime.utc(1970, 1, 1)
+      : (mode == DashboardPeriodMode.monthly
+          ? DateTime.utc(year, month, 1)
+          : DateTime.utc(year, 1, 1));
 
-  DateTime get endUtc => mode == DashboardPeriodMode.monthly
-      ? DateTime.utc(year, month + 1, 1)
-      : DateTime.utc(year + 1, 1, 1);
+  DateTime get endUtc => isAllTime
+      ? DateTime.utc(2100, 1, 1)
+      : (mode == DashboardPeriodMode.monthly
+          ? DateTime.utc(year, month + 1, 1)
+          : DateTime.utc(year + 1, 1, 1));
 
-  DashboardPeriod copyWith({DashboardPeriodMode? mode, int? year, int? month}) {
+  DashboardPeriod copyWith({DashboardPeriodMode? mode, int? year, int? month, bool? isAllTime}) {
     return DashboardPeriod(
       mode: mode ?? this.mode,
       year: year ?? this.year,
       month: month ?? this.month,
+      isAllTime: isAllTime ?? this.isAllTime,
     );
   }
 }
@@ -264,4 +278,34 @@ final monthlyCashflowSeriesProvider = FutureProvider<List<MonthlyCashflowPoint>>
   return ref
       .watch(dashboardRepositoryProvider)
       .fetchMonthlySeries(year: period.year, currencyCode: currency);
+});
+
+/// All-time Home dashboard summary (ignores period filters — aggregates every posted transaction).
+final homeDashboardSummaryProvider = FutureProvider<DashboardSummary>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  final currency = ref.watch(preferencesProvider).defaultCurrency;
+  if (user == null) return DashboardSummary.empty(currency);
+  return ref
+      .watch(dashboardRepositoryProvider)
+      .fetchSummary(currencyCode: currency, period: DashboardPeriod.allTime);
+});
+
+/// All-time spending by category for the Home dashboard.
+final homeSpendingByCategoryProvider = FutureProvider<List<CategorySpendingSlice>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return [];
+  final currency = ref.watch(preferencesProvider).defaultCurrency;
+  return ref
+      .watch(dashboardRepositoryProvider)
+      .fetchSpendingByCategory(currencyCode: currency, period: DashboardPeriod.allTime);
+});
+
+/// Current-year monthly cashflow series for the Home dashboard bar chart.
+final homeMonthlyCashflowSeriesProvider = FutureProvider<List<MonthlyCashflowPoint>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return [];
+  final currency = ref.watch(preferencesProvider).defaultCurrency;
+  return ref
+      .watch(dashboardRepositoryProvider)
+      .fetchMonthlySeries(year: DateTime.now().year, currencyCode: currency);
 });
