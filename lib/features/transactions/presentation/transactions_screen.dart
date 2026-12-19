@@ -10,6 +10,7 @@ import '../../../shared/widgets/mizan_brand.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../categories/data/categories_repository.dart';
 import '../../projects/data/projects_repository.dart';
+import '../../projects/domain/project_icons.dart';
 import '../../reports/data/export_service.dart';
 import '../../settings/presentation/preferences_controller.dart';
 import '../data/transactions_repository.dart';
@@ -689,13 +690,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           value: p.id,
                           child: Row(
                             children: [
-                              Container(
-                                width: 9,
-                                height: 9,
-                                decoration: BoxDecoration(
-                                  color: AppColors.parseHex(p.colorHex),
-                                  shape: BoxShape.circle,
-                                ),
+                              Icon(
+                                projectIconData(p.icon),
+                                size: 15,
+                                color: AppColors.parseHex(p.colorHex),
                               ),
                               const SizedBox(width: 6),
                               Flexible(
@@ -971,7 +969,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               Icon(
-                                                Icons.architecture_outlined,
+                                                projectIconData(t.projectIcon),
                                                 size: 13,
                                                 color: projectColor,
                                               ),

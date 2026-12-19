@@ -209,6 +209,8 @@ class AppLocalizations {
     'project_mode_both_hint': 'Tracks both income & expenses and calculates Net Profit.',
     'project_income': 'Project Income',
     'project_net_profit': 'Net Profit',
+    'project_icon': 'Project Icon',
+    'project_color': 'Project & Icon Color',
     'no_projects_title': 'No projects yet',
     'no_projects_desc': 'Track costs for Apartment Finishing, Car Repair, Business Launch, or Events independently from your accounts.',
     // Reports, Budgets, Recurring, Goals, Categories
@@ -464,6 +466,8 @@ class AppLocalizations {
     'project_mode_both_hint': 'يتتبع الدخل والمصاريف معاً ويحسب صافي الربح تلقائياً.',
     'project_income': 'إجمالي الدخل',
     'project_net_profit': 'صافي المشروع',
+    'project_icon': 'أيقونة المشروع',
+    'project_color': 'لون المشروع والأيقونة',
     'no_projects_title': 'لا توجد مشاريع بعد',
     'no_projects_desc': 'تتبّع مصروفات تشطيب شقة أو مشروع خاص أو مناسبة بشكل مستقل تماماً عن أرصدة الحسابات.',
     // Reports, Budgets, Recurring, Goals, Categories

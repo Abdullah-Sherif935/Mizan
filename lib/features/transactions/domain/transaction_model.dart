@@ -88,6 +88,7 @@ class TransactionRecord {
     this.projectId,
     this.projectName,
     this.projectColorHex,
+    this.projectIcon,
     this.reversedEntryId,
     this.isPendingLocal = false,
   });
@@ -114,6 +115,7 @@ class TransactionRecord {
   final String? projectId;
   final String? projectName;
   final String? projectColorHex;
+  final String? projectIcon;
   final String? reversedEntryId;
   final bool isPendingLocal;
 
@@ -148,6 +150,7 @@ class TransactionRecord {
       projectId: map['project_id'] as String?,
       projectName: proj?['name'] as String?,
       projectColorHex: proj?['color_hex'] as String?,
+      projectIcon: proj?['icon'] as String?,
       reversedEntryId: map['reversed_entry_id'] as String?,
     );
   }

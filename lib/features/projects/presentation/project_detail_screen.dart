@@ -10,6 +10,7 @@ import '../../transactions/domain/transaction_model.dart';
 import '../../transactions/presentation/add_transaction_sheet.dart';
 import '../../transactions/presentation/transaction_detail_sheet.dart';
 import '../data/projects_repository.dart';
+import '../domain/project_icons.dart';
 
 final _projectTransactionsProvider =
     FutureProvider.family<List<TransactionRecord>, String>((ref, projectId) async {
@@ -42,9 +43,31 @@ class ProjectDetailScreen extends ConsumerWidget {
         ),
       ),
       data: (report) {
+        final accent = AppColors.parseHex(report.colorHex);
+        final accentDark = Color.lerp(accent, Colors.black, 0.28) ?? accent;
         return Scaffold(
           appBar: AppBar(
-            title: Text(report.name),
+            title: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(projectIconData(report.icon), color: accent, size: 18),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    report.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
             actions: [
               PopupMenuButton<ProjectStatus>(
                 icon: const Icon(Icons.flag_outlined),
@@ -102,8 +125,8 @@ class ProjectDetailScreen extends ConsumerWidget {
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF0369A1), Color(0xFF0F766E)],
+                    gradient: LinearGradient(
+                      colors: [accent, accentDark],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),

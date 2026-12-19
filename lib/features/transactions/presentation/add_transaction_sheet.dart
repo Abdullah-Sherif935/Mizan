@@ -15,6 +15,7 @@ import '../../auth/data/auth_repository.dart';
 import '../../budgets/data/budgets_repository.dart';
 import '../../categories/data/categories_repository.dart';
 import '../../projects/data/projects_repository.dart';
+import '../../projects/domain/project_icons.dart';
 import '../../settings/presentation/preferences_controller.dart';
 import '../../sync/domain/sync_operation.dart';
 import '../data/transactions_repository.dart';
@@ -706,7 +707,22 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
                           child: Text(l10n.isArabic ? 'بدون مشروع' : 'None'),
                         ),
                         ...eligibleProjects.map(
-                          (p) => DropdownMenuItem(value: p.id, child: Text(p.name)),
+                          (p) => DropdownMenuItem(
+                            value: p.id,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  projectIconData(p.icon),
+                                  size: 18,
+                                  color: AppColors.parseHex(p.colorHex),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(p.name, overflow: TextOverflow.ellipsis),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                       onChanged: (v) => setState(() => _projectId = v),

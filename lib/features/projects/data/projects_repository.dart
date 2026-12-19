@@ -46,6 +46,7 @@ class ProjectSummary {
     required this.status,
     required this.trackingMode,
     required this.colorHex,
+    this.icon = 'architecture',
     required this.totalSpent,
     required this.expenseCount,
     required this.totalIncome,
@@ -67,6 +68,7 @@ class ProjectSummary {
   final ProjectStatus status;
   final ProjectTrackingMode trackingMode;
   final String colorHex;
+  final String icon;
   final DateTime? startDate;
   final DateTime? targetEndDate;
   final Money totalSpent;
@@ -101,6 +103,7 @@ class ProjectSummary {
       status: ProjectStatus.fromDb((map['status'] as String?) ?? 'active'),
       trackingMode: ProjectTrackingMode.fromDb(map['tracking_mode'] as String?),
       colorHex: (map['color_hex'] as String?) ?? '#0284C7',
+      icon: (map['icon'] as String?) ?? 'architecture',
       startDate: map['start_date'] != null ? DateTime.parse(map['start_date'] as String) : null,
       targetEndDate:
           map['target_end_date'] != null ? DateTime.parse(map['target_end_date'] as String) : null,
@@ -159,6 +162,8 @@ class ProjectCostReport {
     required this.currencyCode,
     required this.status,
     required this.trackingMode,
+    this.colorHex = '#0284C7',
+    this.icon = 'architecture',
     required this.totalExpenses,
     required this.expenseCount,
     required this.totalIncome,
@@ -178,6 +183,8 @@ class ProjectCostReport {
   final String currencyCode;
   final ProjectStatus status;
   final ProjectTrackingMode trackingMode;
+  final String colorHex;
+  final String icon;
   final Money? budgetAmount;
   final Money totalExpenses;
   final int expenseCount;
@@ -233,6 +240,8 @@ class ProjectCostReport {
       currencyCode: cur,
       status: ProjectStatus.fromDb((map['status'] as String?) ?? 'active'),
       trackingMode: ProjectTrackingMode.fromDb(map['tracking_mode'] as String?),
+      colorHex: (map['color_hex'] as String?) ?? '#0284C7',
+      icon: (map['icon'] as String?) ?? 'architecture',
       budgetAmount: map['budget_amount'] != null
           ? Money.fromDynamic(map['budget_amount'], currencyCode: cur)
           : null,
@@ -280,6 +289,7 @@ class ProjectsRepository {
     String? description,
     Money? budgetAmount,
     String colorHex = '#0284C7',
+    String icon = 'architecture',
     DateTime? startDate,
     DateTime? targetEndDate,
   }) async {
@@ -294,6 +304,7 @@ class ProjectsRepository {
           'status': ProjectStatus.active.dbValue,
           'tracking_mode': trackingMode.dbValue,
           'color_hex': colorHex,
+          'icon': icon,
           'start_date': startDate?.toIso8601String().split('T').first,
           'target_end_date': targetEndDate?.toIso8601String().split('T').first,
         })
@@ -310,6 +321,7 @@ class ProjectsRepository {
     required ProjectStatus status,
     ProjectTrackingMode? trackingMode,
     String? colorHex,
+    String? icon,
   }) async {
     await _client.from('projects').update({
       'name': name.trim(),
@@ -318,6 +330,7 @@ class ProjectsRepository {
       'status': status.dbValue,
       if (trackingMode != null) 'tracking_mode': trackingMode.dbValue,
       'color_hex': ?colorHex,
+      'icon': ?icon,
     }).eq('id', projectId);
   }
 }

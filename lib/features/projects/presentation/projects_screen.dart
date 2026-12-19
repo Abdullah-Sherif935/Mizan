@@ -8,6 +8,7 @@ import '../../../shared/widgets/common_widgets.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../settings/presentation/preferences_controller.dart';
 import '../data/projects_repository.dart';
+import '../domain/project_icons.dart';
 
 /// Reusable modal bottom sheet to create or edit a Project (opened on root navigator).
 Future<void> showProjectFormSheet(
@@ -25,9 +26,8 @@ Future<void> showProjectFormSheet(
   String currency = existing?.currencyCode ?? defaultCur;
   ProjectStatus status = existing?.status ?? ProjectStatus.active;
   ProjectTrackingMode trackingMode = existing?.trackingMode ?? ProjectTrackingMode.expenseOnly;
-  String colorHex = existing?.colorHex ?? '#0284C7';
-
-  const palette = ['#0284C7', '#0F766E', '#D97706', '#7C3AED', '#DC2626', '#059669'];
+  String colorHex = existing?.colorHex ?? kProjectColors.first;
+  String iconKey = existing?.icon ?? kProjectIcons.first.key;
 
   await showModalBottomSheet<void>(
     context: context,
@@ -35,7 +35,13 @@ Future<void> showProjectFormSheet(
     isScrollControlled: true,
     useSafeArea: true,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setS) => Padding(
+      builder: (ctx, setS) {
+        final activeColor = AppColors.parseHex(colorHex);
+        final selectedIconOpt = kProjectIcons.firstWhere(
+          (o) => o.key == iconKey,
+          orElse: () => kProjectIcons.first,
+        );
+        return Padding(
         padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.viewInsetsOf(ctx).bottom + 20),
         child: SingleChildScrollView(
           child: Column(
@@ -43,14 +49,52 @@ Future<void> showProjectFormSheet(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    existing == null ? l10n.t('add_project') : l10n.t('edit_project'),
-                    style: Theme.of(ctx)
-                        .textTheme
-                        .titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          activeColor,
+                          Color.lerp(activeColor, Colors.black, 0.22) ?? activeColor,
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: activeColor.withValues(alpha: 0.34),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Icon(selectedIconOpt.icon, color: Colors.white, size: 24),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          existing == null ? l10n.t('add_project') : l10n.t('edit_project'),
+                          style: Theme.of(ctx)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          l10n.isArabic ? selectedIconOpt.labelAr : selectedIconOpt.labelEn,
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                color: activeColor,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ],
+                    ),
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(ctx).pop(),
@@ -176,29 +220,113 @@ Future<void> showProjectFormSheet(
                 maxLines: 2,
                 decoration: InputDecoration(labelText: l10n.t('description')),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
+              // 10-Color Palette (syncs project accent + selected icon color live)
+              Text(
+                l10n.t('project_color'),
+                style: Theme.of(ctx).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 10,
-                children: palette.map((hex) {
+                runSpacing: 10,
+                children: kProjectColors.map((hex) {
                   final color = AppColors.parseHex(hex);
-                  final sel = colorHex == hex;
+                  final sel = colorHex.toUpperCase() == hex.toUpperCase();
                   return InkWell(
                     onTap: () => setS(() => colorHex = hex),
-                    borderRadius: BorderRadius.circular(18),
-                    child: Container(
-                      width: 32,
-                      height: 32,
+                    borderRadius: BorderRadius.circular(20),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      width: 34,
+                      height: 34,
                       decoration: BoxDecoration(
                         color: color,
                         shape: BoxShape.circle,
-                        border: sel ? Border.all(width: 3) : null,
+                        border: sel
+                            ? Border.all(
+                                color: Theme.of(ctx).colorScheme.onSurface,
+                                width: 2.5,
+                              )
+                            : null,
+                        boxShadow: sel
+                            ? [
+                                BoxShadow(
+                                  color: color.withValues(alpha: 0.45),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ]
+                            : null,
                       ),
-                      child: sel ? const Icon(Icons.check, color: Colors.white, size: 16) : null,
+                      child: sel ? const Icon(Icons.check, color: Colors.white, size: 17) : null,
                     ),
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
+              // 20-Icon Professional Picker (live-tinted with the chosen project color)
+              Text(
+                l10n.t('project_icon'),
+                style: Theme.of(ctx).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Theme.of(ctx).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: Theme.of(ctx).colorScheme.outlineVariant.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: kProjectIcons.map((opt) {
+                    final sel = iconKey == opt.key;
+                    return Tooltip(
+                      message: l10n.isArabic ? opt.labelAr : opt.labelEn,
+                      child: InkWell(
+                        onTap: () => setS(() => iconKey = opt.key),
+                        borderRadius: BorderRadius.circular(12),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: sel
+                                ? activeColor
+                                : activeColor.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: sel
+                                  ? activeColor
+                                  : activeColor.withValues(alpha: 0.25),
+                              width: sel ? 1.8 : 1,
+                            ),
+                            boxShadow: sel
+                                ? [
+                                    BoxShadow(
+                                      color: activeColor.withValues(alpha: 0.38),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Icon(
+                            opt.icon,
+                            size: 21,
+                            color: sel ? Colors.white : activeColor,
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 18),
               FilledButton(
                 onPressed: () async {
                   final user = ref.read(currentUserProvider);
@@ -216,6 +344,7 @@ Future<void> showProjectFormSheet(
                       budgetAmount: budget,
                       trackingMode: trackingMode,
                       colorHex: colorHex,
+                      icon: iconKey,
                     );
                   } else {
                     await repo.updateProject(
@@ -226,6 +355,7 @@ Future<void> showProjectFormSheet(
                       status: status,
                       trackingMode: trackingMode,
                       colorHex: colorHex,
+                      icon: iconKey,
                     );
                   }
                   invalidateFinancialProviders(ref);
@@ -236,7 +366,8 @@ Future<void> showProjectFormSheet(
             ],
           ),
         ),
-      ),
+      );
+      },
     ),
   );
 }
@@ -292,13 +423,16 @@ class ProjectsScreen extends ConsumerWidget {
                       Row(
                         children: [
                           Container(
-                            width: 40,
-                            height: 40,
+                            width: 44,
+                            height: 44,
                             decoration: BoxDecoration(
                               color: accent.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(13),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.28),
+                              ),
                             ),
-                            child: Icon(Icons.architecture_outlined, color: accent),
+                            child: Icon(projectIconData(p.icon), color: accent, size: 22),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -386,7 +520,7 @@ class ProjectsScreen extends ConsumerWidget {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(l10n.t('expenses'),
+                                  Text(l10n.t('monthly_expenses'),
                                       style: Theme.of(context).textTheme.bodySmall),
                                   AmountText(
                                     money: p.totalSpent,

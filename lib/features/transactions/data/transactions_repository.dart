@@ -22,7 +22,7 @@ class TransactionsRepository {
     primary_account:accounts!journal_entries_account_owner_fk(name),
     counterparty_account:accounts!journal_entries_counterparty_owner_fk(name),
     categories!journal_entries_category_owner_fk(name, name_ar, color_hex),
-    projects!journal_entries_project_owner_fk(name, color_hex)
+    projects!journal_entries_project_owner_fk(name, color_hex, icon)
   ''';
 
   PostgrestFilterBuilder<List<Map<String, dynamic>>> _applyFilter(
