@@ -22,8 +22,53 @@ class TransactionsRepository {
     primary_account:accounts!journal_entries_account_owner_fk(name),
     counterparty_account:accounts!journal_entries_counterparty_owner_fk(name),
     categories!journal_entries_category_owner_fk(name, name_ar, color_hex),
-    projects!journal_entries_project_owner_fk(name)
+    projects!journal_entries_project_owner_fk(name, color_hex)
   ''';
+
+  PostgrestFilterBuilder<List<Map<String, dynamic>>> _applyFilter(
+    PostgrestFilterBuilder<List<Map<String, dynamic>>> query,
+    TransactionFilter filter, {
+    bool forcePostedOnly = false,
+  }) {
+    var q = query;
+    if (forcePostedOnly || !filter.includeReversed) {
+      q = q.eq('status', 'posted').neq('entry_type', 'reversal');
+    }
+
+    final start = filter.effectiveStart;
+    final end = filter.effectiveEndExclusive;
+    if (start != null) {
+      q = q.gte('entry_date', start.toIso8601String());
+    }
+    if (end != null) {
+      q = q.lt('entry_date', end.toIso8601String());
+    }
+    if (filter.accountId != null) {
+      q = q.or(
+        'account_id.eq.${filter.accountId},counterparty_account_id.eq.${filter.accountId}',
+      );
+    }
+    if (filter.entryType != null) {
+      q = q.eq('entry_type', filter.entryType!.dbValue);
+    }
+    if (filter.categoryId != null) {
+      q = q.eq('category_id', filter.categoryId!);
+    }
+    if (filter.projectId != null) {
+      q = q.eq('project_id', filter.projectId!);
+    }
+    if (filter.minAmount != null && filter.minAmount!.trim().isNotEmpty) {
+      q = q.gte('amount', filter.minAmount!.trim());
+    }
+    if (filter.maxAmount != null && filter.maxAmount!.trim().isNotEmpty) {
+      q = q.lte('amount', filter.maxAmount!.trim());
+    }
+    if (filter.searchQuery.trim().isNotEmpty) {
+      final safe = filter.searchQuery.trim().replaceAll(',', '');
+      q = q.or('description.ilike.%$safe%,notes.ilike.%$safe%');
+    }
+    return q;
+  }
 
   /// Paginated, database-filtered transaction query (never loads entire history into memory).
   Future<List<TransactionRecord>> fetchTransactions({
@@ -31,44 +76,10 @@ class TransactionsRepository {
     int page = 0,
     int pageSize = 25,
   }) async {
-    var query = _client.from('journal_entries').select(_selectCols);
-
-    if (!filter.includeReversed) {
-      query = query.eq('status', 'posted').neq('entry_type', 'reversal');
-    }
-
-    final start = filter.effectiveStart;
-    final end = filter.effectiveEndExclusive;
-    if (start != null) {
-      query = query.gte('entry_date', start.toIso8601String());
-    }
-    if (end != null) {
-      query = query.lt('entry_date', end.toIso8601String());
-    }
-    if (filter.accountId != null) {
-      query = query.or(
-        'account_id.eq.${filter.accountId},counterparty_account_id.eq.${filter.accountId}',
-      );
-    }
-    if (filter.entryType != null) {
-      query = query.eq('entry_type', filter.entryType!.dbValue);
-    }
-    if (filter.categoryId != null) {
-      query = query.eq('category_id', filter.categoryId!);
-    }
-    if (filter.projectId != null) {
-      query = query.eq('project_id', filter.projectId!);
-    }
-    if (filter.minAmount != null && filter.minAmount!.trim().isNotEmpty) {
-      query = query.gte('amount', filter.minAmount!.trim());
-    }
-    if (filter.maxAmount != null && filter.maxAmount!.trim().isNotEmpty) {
-      query = query.lte('amount', filter.maxAmount!.trim());
-    }
-    if (filter.searchQuery.trim().isNotEmpty) {
-      final safe = filter.searchQuery.trim().replaceAll(',', '');
-      query = query.or('description.ilike.%$safe%,notes.ilike.%$safe%');
-    }
+    final query = _applyFilter(
+      _client.from('journal_entries').select(_selectCols),
+      filter,
+    );
 
     final from = page * pageSize;
     final to = from + pageSize - 1;
@@ -95,6 +106,47 @@ class TransactionsRepository {
         .cast<Map<String, dynamic>>()
         .map(TransactionRecord.fromMap)
         .toList();
+  }
+
+  /// Computes exact Decimal total income & expenses across ALL rows matching [filter]
+  /// (never truncates at page size; transfers & debts never inflate income/expenses).
+  Future<FilteredTransactionTotals> fetchFilteredTotals({
+    required TransactionFilter filter,
+    required String currencyCode,
+  }) async {
+    final query = _applyFilter(
+      _client
+          .from('journal_entries')
+          .select('entry_type, currency_code, amount, fee_amount'),
+      filter,
+      forcePostedOnly: true,
+    );
+
+    final rows = (await query) as List;
+    var income = Money.zero(currencyCode: currencyCode);
+    var expenses = Money.zero(currencyCode: currencyCode);
+
+    for (final raw in rows.cast<Map<String, dynamic>>()) {
+      final rowCur = (raw['currency_code'] as String?) ?? currencyCode;
+      if (rowCur != currencyCode) continue;
+      final type = JournalEntryType.fromDb(raw['entry_type'] as String);
+      final amt = Money.fromDynamic(raw['amount'], currencyCode: currencyCode);
+      final fee = Money.fromDynamic(raw['fee_amount'], currencyCode: currencyCode);
+
+      if (type == JournalEntryType.income) {
+        income = income + amt;
+      } else if (type == JournalEntryType.expense) {
+        expenses = expenses + amt;
+      } else if (type == JournalEntryType.transfer && fee.isPositive) {
+        expenses = expenses + fee;
+      }
+    }
+
+    return FilteredTransactionTotals(
+      totalIncome: income,
+      totalExpenses: expenses,
+      matchingCount: rows.length,
+    );
   }
 
   Future<List<JournalLineRecord>> fetchJournalLines(String entryId) async {

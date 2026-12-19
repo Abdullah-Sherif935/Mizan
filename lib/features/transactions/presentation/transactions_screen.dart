@@ -1,15 +1,18 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
+import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/mizan_brand.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../categories/data/categories_repository.dart';
 import '../../dashboard/data/dashboard_repository.dart';
+import '../../projects/data/projects_repository.dart';
 import '../../reports/data/export_service.dart';
+import '../../settings/presentation/preferences_controller.dart';
 import '../data/transactions_repository.dart';
 import '../domain/transaction_model.dart';
 import 'add_transaction_sheet.dart';
@@ -34,7 +37,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   final _maxCtrl = TextEditingController();
 
   final List<TransactionRecord> _items = [];
+  FilteredTransactionTotals _totals = FilteredTransactionTotals.zero();
   int _page = 0;
+  int _requestSeq = 0;
   bool _hasMore = true;
   bool _loading = false;
   String? _error;
@@ -104,7 +109,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   Future<void> _load({bool reset = false}) async {
-    if (_loading) return;
+    if (!reset && _loading) return;
+    final reqId = ++_requestSeq;
+    final currency = ref.read(preferencesProvider).defaultCurrency;
+
     setState(() {
       _loading = true;
       _error = null;
@@ -116,12 +124,35 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     });
 
     try {
-      final fetched = await ref.read(transactionsRepositoryProvider).fetchTransactions(
+      final repo = ref.read(transactionsRepositoryProvider);
+      if (reset) {
+        final results = await Future.wait<Object>([
+          repo.fetchTransactions(
             filter: _filter,
-            page: _page,
+            page: 0,
             pageSize: _pageSize,
-          );
-      if (mounted) {
+          ),
+          repo.fetchFilteredTotals(
+            filter: _filter,
+            currencyCode: currency,
+          ),
+        ]);
+        if (!mounted || reqId != _requestSeq) return;
+        final fetched = results[0] as List<TransactionRecord>;
+        final totals = results[1] as FilteredTransactionTotals;
+        setState(() {
+          _items.addAll(fetched);
+          _totals = totals;
+          _page = 1;
+          _hasMore = fetched.length == _pageSize;
+        });
+      } else {
+        final fetched = await repo.fetchTransactions(
+          filter: _filter,
+          page: _page,
+          pageSize: _pageSize,
+        );
+        if (!mounted || reqId != _requestSeq) return;
         setState(() {
           _items.addAll(fetched);
           _page++;
@@ -129,9 +160,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && reqId == _requestSeq) setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && reqId == _requestSeq) setState(() => _loading = false);
     }
   }
 
@@ -139,6 +170,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final l10n = AppLocalizations.of(context);
     final accounts = ref.read(accountsListProvider).asData?.value ?? [];
     final categories = ref.read(categoriesProvider).asData?.value ?? [];
+    final projects = ref.read(projectsListProvider).asData?.value ?? [];
     _minCtrl.text = _filter.minAmount ?? '';
     _maxCtrl.text = _filter.maxAmount ?? '';
 
@@ -189,9 +221,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                       Expanded(
                         child: DropdownButtonFormField<int?>(
                           initialValue: draft.year,
-                          decoration: const InputDecoration(labelText: 'Year'),
+                          decoration: InputDecoration(labelText: l10n.isArabic ? 'السنة' : 'Year'),
                           items: [
-                            const DropdownMenuItem<int?>(value: null, child: Text('All')),
+                            DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text(l10n.isArabic ? 'الكل' : 'All'),
+                            ),
                             for (int y = DateTime.now().year + 1; y >= 2020; y--)
                               DropdownMenuItem<int?>(value: y, child: Text('$y')),
                           ],
@@ -208,9 +243,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                       Expanded(
                         child: DropdownButtonFormField<int?>(
                           initialValue: draft.month,
-                          decoration: const InputDecoration(labelText: 'Month'),
+                          decoration: InputDecoration(labelText: l10n.isArabic ? 'الشهر' : 'Month'),
                           items: [
-                            const DropdownMenuItem<int?>(value: null, child: Text('All')),
+                            DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text(l10n.isArabic ? 'الكل' : 'All'),
+                            ),
                             for (int m = 1; m <= 12; m++)
                               DropdownMenuItem<int?>(
                                 value: m,
@@ -267,6 +305,36 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                     }),
                   ),
                   const SizedBox(height: 12),
+                  DropdownButtonFormField<String?>(
+                    initialValue: projects.any((p) => p.id == draft.projectId) ? draft.projectId : null,
+                    decoration: InputDecoration(labelText: l10n.t('projects')),
+                    items: [
+                      DropdownMenuItem<String?>(value: null, child: Text(l10n.t('all_projects'))),
+                      ...projects.map(
+                        (p) => DropdownMenuItem(
+                          value: p.id,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: AppColors.parseHex(p.colorHex),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(child: Text(p.name, overflow: TextOverflow.ellipsis)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) => setSheetState(() {
+                      draft = draft.copyWith(projectId: v, clearProject: v == null);
+                    }),
+                  ),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<JournalEntryType?>(
                     initialValue: draft.entryType,
                     decoration: InputDecoration(labelText: l10n.t('all_types')),
@@ -282,7 +350,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String?>(
-                    initialValue: draft.categoryId,
+                    initialValue: categories.any((c) => c.id == draft.categoryId) ? draft.categoryId : null,
                     decoration: InputDecoration(labelText: l10n.t('category')),
                     items: [
                       DropdownMenuItem<String?>(value: null, child: Text(l10n.t('all_categories'))),
@@ -320,7 +388,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   const SizedBox(height: 12),
                   DropdownButtonFormField<TransactionSortOrder>(
                     initialValue: draft.sortOrder,
-                    decoration: const InputDecoration(labelText: 'Sort'),
+                    decoration: InputDecoration(labelText: l10n.isArabic ? 'الترتيب' : 'Sort'),
                     items: [
                       DropdownMenuItem(value: TransactionSortOrder.dateDesc, child: Text(l10n.t('sort_newest'))),
                       DropdownMenuItem(value: TransactionSortOrder.dateAsc, child: Text(l10n.t('sort_oldest'))),
@@ -376,13 +444,23 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final projects = ref.watch(projectsListProvider).asData?.value ?? [];
+    final categories = ref.watch(categoriesProvider).asData?.value ?? [];
 
-    // Automatically refresh paginated transaction list whenever any ledger mutation occurs
+    // Automatically refresh paginated list & filtered totals whenever any ledger mutation occurs
     ref.listen<int>(transactionsRevisionProvider, (prev, next) {
       if (prev != null && prev != next) {
         _load(reset: true);
       }
     });
+
+    final selectedProjectId = projects.any((p) => p.id == _filter.projectId)
+        ? _filter.projectId
+        : null;
+    final selectedCategoryId = categories.any((c) => c.id == _filter.categoryId)
+        ? _filter.categoryId
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -401,9 +479,18 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                             : (_filter.year != null
                                 ? '${_filter.year}'
                                 : (l10n.isArabic ? 'كل الفترات' : 'All Periods')));
+                    final parts = <String>[periodText];
+                    if (selectedProjectId != null) {
+                      final proj = projects.firstWhere((p) => p.id == selectedProjectId);
+                      parts.add(proj.name);
+                    }
+                    if (selectedCategoryId != null) {
+                      final cat = categories.firstWhere((c) => c.id == selectedCategoryId);
+                      parts.add(cat.localizedName(l10n.isArabic));
+                    }
                     const ExportService().shareTransactionsPdf(
                       transactions: _items,
-                      filterSummary: periodText,
+                      filterSummary: parts.join(' • '),
                       isArabic: l10n.isArabic,
                     );
                   },
@@ -419,8 +506,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       ),
       body: Column(
         children: [
+          // 1. Quick Monthly / Yearly Period Switcher
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
             child: MizanPeriodSwitcherBar(
               mode: _periodMode,
               periodLabel: _filter.startDate != null && _filter.endDate != null
@@ -434,13 +522,163 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               onNext: _nextPeriod,
             ),
           ),
+
+          // 2. Live Filtered Summary Cards (Total Income & Total Expenses)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _FilteredTotalCard(
+                    label: l10n.t('total_income'),
+                    money: _totals.totalIncome,
+                    color: AppColors.income,
+                    icon: Icons.south_west_rounded,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _FilteredTotalCard(
+                    label: l10n.t('total_expenses'),
+                    money: _totals.totalExpenses,
+                    color: AppColors.expense,
+                    icon: Icons.north_east_rounded,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // 3. Inline Quick Filters: Project & Category
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String?>(
+                    key: ValueKey('quick_proj_${selectedProjectId ?? 'all'}_${projects.length}'),
+                    initialValue: selectedProjectId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: l10n.t('projects'),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      prefixIcon: const Icon(Icons.architecture_outlined, size: 18),
+                      prefixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                    ),
+                    items: [
+                      DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text(
+                          l10n.t('all_projects'),
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      ...projects.map(
+                        (p) => DropdownMenuItem<String?>(
+                          value: p.id,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 9,
+                                height: 9,
+                                decoration: BoxDecoration(
+                                  color: AppColors.parseHex(p.colorHex),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  p.name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      setState(() {
+                        _filter = _filter.copyWith(projectId: v, clearProject: v == null);
+                      });
+                      _load(reset: true);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<String?>(
+                    key: ValueKey('quick_cat_${selectedCategoryId ?? 'all'}_${categories.length}'),
+                    initialValue: selectedCategoryId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: l10n.t('category'),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      prefixIcon: const Icon(Icons.category_outlined, size: 18),
+                      prefixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                    ),
+                    items: [
+                      DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text(
+                          l10n.t('all_categories'),
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      ...categories.map(
+                        (c) => DropdownMenuItem<String?>(
+                          value: c.id,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 9,
+                                height: 9,
+                                decoration: BoxDecoration(
+                                  color: AppColors.parseHex(c.colorHex),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  c.localizedName(l10n.isArabic),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      setState(() {
+                        _filter = _filter.copyWith(categoryId: v, clearCategory: v == null);
+                      });
+                      _load(reset: true);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // 4. Search Input
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: TextField(
               controller: _searchCtrl,
               decoration: InputDecoration(
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                 hintText: l10n.t('search_transactions'),
-                prefixIcon: const Icon(Icons.search),
+                prefixIcon: const Icon(Icons.search, size: 20),
                 suffixIcon: _searchCtrl.text.isNotEmpty
                     ? IconButton(
                         onPressed: () {
@@ -448,7 +686,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           setState(() => _filter = _filter.copyWith(searchQuery: ''));
                           _load(reset: true);
                         },
-                        icon: const Icon(Icons.clear),
+                        icon: const Icon(Icons.clear, size: 18),
                       )
                     : null,
               ),
@@ -458,6 +696,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               },
             ),
           ),
+
+          // 5. Paginated Transaction List with Project Color Identity & Badges
           Expanded(
             child: RefreshIndicator(
               onRefresh: () => _load(reset: true),
@@ -481,7 +721,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           },
                         )
                       : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                          padding: const EdgeInsets.fromLTRB(16, 2, 16, 116),
                           itemCount: _items.length + (_hasMore ? 1 : 0),
                           itemBuilder: (context, index) {
                             if (index == _items.length) {
@@ -519,102 +759,279 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                         ? Icons.south_west_rounded
                                         : Icons.north_east_rounded));
 
+                            final hasProject = t.projectId != null &&
+                                t.projectName != null &&
+                                t.projectName!.trim().isNotEmpty;
+                            final projectColor = hasProject
+                                ? AppColors.parseHex(t.projectColorHex ?? '#0284C7')
+                                : null;
+
+                            final cardContent = Row(
+                              children: [
+                                if (projectColor != null) ...[
+                                  Container(
+                                    width: 4,
+                                    height: 52,
+                                    decoration: BoxDecoration(
+                                      color: projectColor,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                ],
+                                Container(
+                                  width: 42,
+                                  height: 42,
+                                  decoration: BoxDecoration(
+                                    color: (projectColor ?? color).withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(icon, color: color, size: 22),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              t.description.isEmpty
+                                                  ? t.entryType.dbValue
+                                                  : t.description,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.titleSmall?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                decoration: t.isReversed
+                                                    ? TextDecoration.lineThrough
+                                                    : null,
+                                              ),
+                                            ),
+                                          ),
+                                          if (t.isReversed) ...[
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              l10n.t('reversed_badge'),
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.expense,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        [
+                                          if (t.accountName != null)
+                                            t.counterpartyAccountName != null
+                                                ? '${t.accountName} → ${t.counterpartyAccountName}'
+                                                : t.accountName!,
+                                          if (t.categoryName != null)
+                                            (l10n.isArabic && t.categoryNameAr != null)
+                                                ? t.categoryNameAr!
+                                                : t.categoryName!,
+                                          DateFormat.MMMd(l10n.locale.languageCode)
+                                              .format(t.entryDate.toLocal()),
+                                        ].join(' • '),
+                                        style: theme.textTheme.bodySmall?.copyWith(
+                                          color: theme.colorScheme.onSurfaceVariant,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      if (hasProject && projectColor != null) ...[
+                                        const SizedBox(height: 5),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: projectColor.withValues(
+                                              alpha: isDark ? 0.22 : 0.12,
+                                            ),
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: projectColor.withValues(alpha: 0.45),
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.architecture_outlined,
+                                                size: 13,
+                                                color: projectColor,
+                                              ),
+                                              const SizedBox(width: 5),
+                                              Flexible(
+                                                child: Text(
+                                                  t.projectName!,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: theme.textTheme.labelSmall?.copyWith(
+                                                    color: isDark
+                                                        ? Color.lerp(
+                                                            projectColor,
+                                                            Colors.white,
+                                                            0.35,
+                                                          )
+                                                        : projectColor,
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                AmountText(
+                                  money: t.amount,
+                                  color: color,
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                              ],
+                            );
+
                             return MizanFadeSlide(
                               delayMs: (index % 8) * 30,
                               offsetY: 8,
                               child: Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
-                                child: MizanCard(
-                                onTap: () async {
-                                  final changed = await showModalBottomSheet<bool>(
-                                    context: context,
-                                    useRootNavigator: true,
-                                    isScrollControlled: true,
-                                    useSafeArea: true,
-                                    builder: (_) => TransactionDetailSheet(transaction: t),
-                                  );
-                                  if (changed == true) _load(reset: true);
-                                },
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 42,
-                                      height: 42,
-                                      decoration: BoxDecoration(
-                                        color: color.withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Icon(icon, color: color, size: 22),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  t.description.isEmpty
-                                                      ? t.entryType.dbValue
-                                                      : t.description,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: theme.textTheme.titleSmall?.copyWith(
-                                                    fontWeight: FontWeight.w700,
-                                                    decoration: t.isReversed
-                                                        ? TextDecoration.lineThrough
-                                                        : null,
-                                                  ),
-                                                ),
-                                              ),
-                                              if (t.isReversed) ...[
-                                                const SizedBox(width: 6),
-                                                Text(
-                                                  l10n.t('reversed_badge'),
-                                                  style: const TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: AppColors.expense,
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            [
-                                              if (t.accountName != null)
-                                                t.counterpartyAccountName != null
-                                                    ? '${t.accountName} → ${t.counterpartyAccountName}'
-                                                    : t.accountName!,
-                                              if (t.categoryName != null)
-                                                (l10n.isArabic && t.categoryNameAr != null)
-                                                    ? t.categoryNameAr!
-                                                    : t.categoryName!,
-                                              DateFormat.MMMd(l10n.locale.languageCode)
-                                                  .format(t.entryDate.toLocal()),
-                                            ].join(' • '),
-                                            style: theme.textTheme.bodySmall?.copyWith(
-                                              color: theme.colorScheme.onSurfaceVariant,
+                                child: projectColor != null
+                                    ? Card(
+                                        color: Color.alphaBlend(
+                                          projectColor.withValues(alpha: isDark ? 0.13 : 0.06),
+                                          isDark
+                                              ? AppColors.darkSurface.withValues(alpha: 0.90)
+                                              : AppColors.lightSurface.withValues(alpha: 0.95),
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(20),
+                                          side: BorderSide(
+                                            color: projectColor.withValues(
+                                              alpha: isDark ? 0.50 : 0.38,
                                             ),
-                                            overflow: TextOverflow.ellipsis,
+                                            width: 1.2,
                                           ),
-                                        ],
+                                        ),
+                                        child: InkWell(
+                                          onTap: () async {
+                                            final changed = await showModalBottomSheet<bool>(
+                                              context: context,
+                                              useRootNavigator: true,
+                                              isScrollControlled: true,
+                                              useSafeArea: true,
+                                              builder: (_) => TransactionDetailSheet(transaction: t),
+                                            );
+                                            if (changed == true) _load(reset: true);
+                                          },
+                                          child: Padding(
+                                            padding: const EdgeInsets.fromLTRB(12, 14, 14, 14),
+                                            child: cardContent,
+                                          ),
+                                        ),
+                                      )
+                                    : MizanCard(
+                                        onTap: () async {
+                                          final changed = await showModalBottomSheet<bool>(
+                                            context: context,
+                                            useRootNavigator: true,
+                                            isScrollControlled: true,
+                                            useSafeArea: true,
+                                            builder: (_) => TransactionDetailSheet(transaction: t),
+                                          );
+                                          if (changed == true) _load(reset: true);
+                                        },
+                                        child: cardContent,
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                      AmountText(
-                                        money: t.amount,
-                                        color: color,
-                                        style: theme.textTheme.titleSmall,
-                                      ),
-                                    ],
-                                  ),
-                                ),
                               ),
                             );
                           },
                         ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilteredTotalCard extends StatelessWidget {
+  const _FilteredTotalCard({
+    required this.label,
+    required this.money,
+    required this.color,
+    required this.icon,
+  });
+
+  final String label;
+  final Money money;
+  final Color color;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          color.withValues(alpha: isDark ? 0.14 : 0.08),
+          isDark
+              ? AppColors.darkSurface.withValues(alpha: 0.88)
+              : AppColors.lightSurface.withValues(alpha: 0.94),
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: color.withValues(alpha: isDark ? 0.35 : 0.25),
+          width: 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: color, size: 17),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                AmountText(
+                  money: money,
+                  color: color,
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ],
             ),
           ),
         ],

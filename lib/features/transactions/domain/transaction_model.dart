@@ -87,6 +87,7 @@ class TransactionRecord {
     this.debtId,
     this.projectId,
     this.projectName,
+    this.projectColorHex,
     this.reversedEntryId,
     this.isPendingLocal = false,
   });
@@ -112,6 +113,7 @@ class TransactionRecord {
   final String? debtId;
   final String? projectId;
   final String? projectName;
+  final String? projectColorHex;
   final String? reversedEntryId;
   final bool isPendingLocal;
 
@@ -145,6 +147,7 @@ class TransactionRecord {
       debtId: map['debt_id'] as String?,
       projectId: map['project_id'] as String?,
       projectName: proj?['name'] as String?,
+      projectColorHex: proj?['color_hex'] as String?,
       reversedEntryId: map['reversed_entry_id'] as String?,
     );
   }
@@ -243,4 +246,24 @@ class TransactionFilter {
       includeReversed: includeReversed ?? this.includeReversed,
     );
   }
+}
+
+/// Exact database-backed income & expense totals for the currently active transaction filter.
+class FilteredTransactionTotals {
+  const FilteredTransactionTotals({
+    required this.totalIncome,
+    required this.totalExpenses,
+    required this.matchingCount,
+  });
+
+  final Money totalIncome;
+  final Money totalExpenses;
+  final int matchingCount;
+
+  factory FilteredTransactionTotals.zero({String currencyCode = 'EGP'}) =>
+      FilteredTransactionTotals(
+        totalIncome: Money.zero(currencyCode: currencyCode),
+        totalExpenses: Money.zero(currencyCode: currencyCode),
+        matchingCount: 0,
+      );
 }

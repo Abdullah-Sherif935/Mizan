@@ -108,17 +108,17 @@ jobs:
       - name: Publish GitHub Release with direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.6
-          name: Mizan v1.0.6 (Android APK)
+          tag_name: v1.0.7
+          name: Mizan v1.0.7 (Android APK)
           make_latest: true
           body: |
-            ## Mizan v1.0.6 — Personal Finance Management App (Android)
+            ## Mizan v1.0.7 — Personal Finance Management App (Android)
 
             Download **`Mizan.apk`** below to install or update Mizan seamlessly on Android (Android 6.0+ / API 23+).
 
-            ### What's New in v1.0.6
-            - **Center-Docked Circular Glowing Action Button & Notched Bottom Bar**: Symmetric 3 + `[+]` + 3 fintech navigation bar with curved cradle around the centered circular `+` button.
-            - **4-Circle Radial Quick Menu**: Tapping `+` on Home, Transactions, or Reports smoothly fans out 4 circular buttons in an arc above it: **Expense**, **Income**, **Transfer**, and **Adjustment** (each opening directly on its tab!).
-            - **Context-Aware Center Action**: Tapping `+` on Accounts opens **Add Account**, on Projects opens **Add Project**, and on Debts fans out **Add Debt** & **Receive Loan** — with redundant top `+` icons removed for a cleaner AppBar.
+            ### What's New in v1.0.7
+            - **Project Badges & Distinct Project Colors in Transactions**: Every project-linked transaction now shows its Project pill badge and a distinct card color accent matching the project's color.
+            - **Quick Inline Project & Category Filters**: Filter transactions directly from the top bar by Project and/or Category alongside Monthly/Yearly period switching.
+            - **Live Filtered Totals Strip**: Two live summary cards (**Total Income** & **Total Expenses**) recalculate dynamically across all database rows matching your active Period, Project, Category, or Search filter.
           files: |
             build/app/outputs/flutter-apk/Mizan.apk
