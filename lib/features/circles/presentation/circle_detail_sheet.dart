@@ -1,3 +1,4 @@
+import 'dart:ui' show PointerDeviceKind;
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -38,17 +39,18 @@ class CircleDetailSheet extends ConsumerStatefulWidget {
 }
 
 class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
+  final _timelineScrollCtrl = ScrollController();
   late CircleSheetMode _mode;
   late int _selectedMonth;
   String? _payAccountId;
   late final TextEditingController _payAmountCtrl;
   final _payNotesCtrl = TextEditingController();
-  DateTime _payDate = DateTime.now();
+  late DateTime _payDate;
 
   String? _selectedPayoutId;
   final List<_PayoutAllocDraft> _payoutAllocs = [];
   final _payoutNotesCtrl = TextEditingController();
-  DateTime _payoutDate = DateTime.now();
+  late DateTime _payoutDate;
 
   bool _submitting = false;
   String? _error;
@@ -58,20 +60,24 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
     super.initState();
     _mode = widget.initialMode;
     _selectedMonth = widget.circle.nextUnpaidMonth;
+    _payDate = widget.circle.dueDateForMonth(_selectedMonth);
     _payAmountCtrl = TextEditingController(text: widget.circle.monthlyAmount.amount.toString());
     final pending = widget.circle.pendingPayouts;
     if (pending.isNotEmpty) {
       _selectedPayoutId = pending.first.id;
+      _payoutDate = widget.circle.dueDateForMonth(pending.first.monthNumber);
       _payoutAllocs.add(
         _PayoutAllocDraft(initialAmount: pending.first.expectedAmount.amount.toString()),
       );
     } else {
+      _payoutDate = DateTime.now();
       _payoutAllocs.add(_PayoutAllocDraft());
     }
   }
 
   @override
   void dispose() {
+    _timelineScrollCtrl.dispose();
     _payAmountCtrl.dispose();
     _payNotesCtrl.dispose();
     _payoutNotesCtrl.dispose();
@@ -79,6 +85,17 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
       a.dispose();
     }
     super.dispose();
+  }
+
+  void _scrollTimelineBy(double delta) {
+    if (!_timelineScrollCtrl.hasClients) return;
+    final pos = _timelineScrollCtrl.position;
+    final target = (_timelineScrollCtrl.offset + delta).clamp(0.0, pos.maxScrollExtent);
+    _timelineScrollCtrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   SavingsCircleSummary _liveCircle() {
@@ -389,111 +406,166 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
             ),
             const SizedBox(height: 14),
 
-            // Visual Monthly Timeline (Month 1 .. N)
-            Text(
-              l10n.t('circle_timeline'),
-              style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+            // Visual Monthly Timeline (Month 1 .. N) with interactive horizontal scrollbar
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  l10n.t('circle_timeline'),
+                  style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                      padding: EdgeInsets.zero,
+                      tooltip: l10n.isArabic ? 'السابق' : 'Previous',
+                      onPressed: () => _scrollTimelineBy(-180),
+                      icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                      padding: EdgeInsets.zero,
+                      tooltip: l10n.isArabic ? 'التالي' : 'Next',
+                      onPressed: () => _scrollTimelineBy(180),
+                      icon: const Icon(Icons.chevron_right_rounded, size: 20),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             SizedBox(
-              height: 68,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: circle.totalMonths,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, idx) {
-                  final mNum = idx + 1;
-                  final isPaid = paidMonths.contains(mNum);
-                  final payout = payoutByMonth[mNum];
-                  final due = circle.dueDateForMonth(mNum);
-                  final isSelected = _mode == CircleSheetMode.pay && _selectedMonth == mNum;
+              height: 84,
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(
+                  dragDevices: const {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.mouse,
+                    PointerDeviceKind.trackpad,
+                    PointerDeviceKind.stylus,
+                  },
+                ),
+                child: Scrollbar(
+                  controller: _timelineScrollCtrl,
+                  thumbVisibility: true,
+                  interactive: true,
+                  thickness: 6,
+                  radius: const Radius.circular(8),
+                  child: ListView.separated(
+                    controller: _timelineScrollCtrl,
+                    padding: const EdgeInsets.only(bottom: 14),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: circle.totalMonths,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (context, idx) {
+                      final mNum = idx + 1;
+                      final isPaid = paidMonths.contains(mNum);
+                      final payout = payoutByMonth[mNum];
+                      final due = circle.dueDateForMonth(mNum);
+                      final isSelected = (_mode == CircleSheetMode.pay && _selectedMonth == mNum) ||
+                          (_mode == CircleSheetMode.payout &&
+                              payout != null &&
+                              payout.id == activePayout?.id);
 
-                  final Color chipBg;
-                  final Color chipBorder;
-                  if (payout != null) {
-                    chipBg = (payout.isReceived ? AppColors.income : AppColors.warning)
-                        .withValues(alpha: isDark ? 0.22 : 0.14);
-                    chipBorder = payout.isReceived ? AppColors.income : AppColors.warning;
-                  } else if (isPaid) {
-                    chipBg = AppColors.income.withValues(alpha: isDark ? 0.16 : 0.10);
-                    chipBorder = AppColors.income.withValues(alpha: 0.55);
-                  } else {
-                    chipBg = theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45);
-                    chipBorder = isSelected ? accent : theme.dividerColor.withValues(alpha: 0.4);
-                  }
+                      final Color chipBg;
+                      final Color chipBorder;
+                      if (payout != null) {
+                        chipBg = (payout.isReceived ? AppColors.income : AppColors.warning)
+                            .withValues(alpha: isDark ? 0.22 : 0.14);
+                        chipBorder = payout.isReceived ? AppColors.income : AppColors.warning;
+                      } else if (isPaid) {
+                        chipBg = AppColors.income.withValues(alpha: isDark ? 0.16 : 0.10);
+                        chipBorder = AppColors.income.withValues(alpha: 0.55);
+                      } else {
+                        chipBg = theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45);
+                        chipBorder = isSelected ? accent : theme.dividerColor.withValues(alpha: 0.4);
+                      }
 
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () {
-                      setState(() {
-                        if (payout != null && !payout.isReceived) {
-                          _selectedPayoutId = payout.id;
-                          _payoutAllocs
-                            ..forEach((a) => a.dispose())
-                            ..clear()
-                            ..add(_PayoutAllocDraft(
-                              accountId: accounts.isNotEmpty ? accounts.first.id : null,
-                              initialAmount: payout.expectedAmount.amount.toString(),
-                            ));
-                          _mode = CircleSheetMode.payout;
-                        } else {
-                          _selectedMonth = mNum;
-                          _mode = CircleSheetMode.pay;
-                        }
-                      });
-                    },
-                    child: Container(
-                      width: 72,
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: chipBg,
+                      return InkWell(
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSelected ? accent : chipBorder,
-                          width: isSelected ? 2 : 1,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                l10n.isArabic ? 'ش$mNum' : 'M$mNum',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              if (isPaid) ...[
-                                const SizedBox(width: 3),
-                                const Icon(Icons.check_circle, size: 13, color: AppColors.income),
-                              ],
-                              if (payout != null) ...[
-                                const SizedBox(width: 2),
-                                Icon(
-                                  Icons.monetization_on_rounded,
-                                  size: 13,
-                                  color: payout.isReceived ? AppColors.income : AppColors.warning,
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            DateFormat('d MMM', l10n.locale.languageCode).format(due),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10,
-                              color: theme.colorScheme.onSurfaceVariant,
+                        onTap: () {
+                          setState(() {
+                            final selectPayoutTurn = payout != null &&
+                                !payout.isReceived &&
+                                (_mode == CircleSheetMode.payout || isPaid);
+                            if (selectPayoutTurn) {
+                              _selectedPayoutId = payout.id;
+                              _payoutDate = circle.dueDateForMonth(payout.monthNumber);
+                              _payoutAllocs
+                                ..forEach((a) => a.dispose())
+                                ..clear()
+                                ..add(_PayoutAllocDraft(
+                                  accountId: accounts.isNotEmpty ? accounts.first.id : null,
+                                  initialAmount: payout.expectedAmount.amount.toString(),
+                                ));
+                              _mode = CircleSheetMode.payout;
+                            } else {
+                              _selectedMonth = mNum;
+                              _payDate = circle.dueDateForMonth(mNum);
+                              _mode = CircleSheetMode.pay;
+                            }
+                          });
+                        },
+                        child: Container(
+                          width: 74,
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: chipBg,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isSelected ? accent : chipBorder,
+                              width: isSelected ? 2 : 1,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    l10n.isArabic ? 'ش$mNum' : 'M$mNum',
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  if (isPaid) ...[
+                                    const SizedBox(width: 3),
+                                    const Icon(Icons.check_circle,
+                                        size: 13, color: AppColors.income),
+                                  ],
+                                  if (payout != null) ...[
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.monetization_on_rounded,
+                                      size: 13,
+                                      color:
+                                          payout.isReceived ? AppColors.income : AppColors.warning,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                DateFormat('d MMM', l10n.locale.languageCode).format(due),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 14),
@@ -530,6 +602,7 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<int>(
+                      key: ValueKey('pay_month_$_selectedMonth'),
                       initialValue: _selectedMonth.clamp(1, circle.totalMonths),
                       decoration: InputDecoration(labelText: l10n.t('month_number')),
                       items: List.generate(circle.totalMonths, (i) {
@@ -545,7 +618,12 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
                         );
                       }),
                       onChanged: (v) {
-                        if (v != null) setState(() => _selectedMonth = v);
+                        if (v != null) {
+                          setState(() {
+                            _selectedMonth = v;
+                            _payDate = circle.dueDateForMonth(v);
+                          });
+                        }
                       },
                     ),
                   ),
@@ -640,6 +718,7 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
                 )
               else ...[
                 DropdownButtonFormField<String>(
+                  key: ValueKey('payout_turn_${activePayout.id}'),
                   initialValue: activePayout.id,
                   decoration: InputDecoration(labelText: l10n.t('select_payout_turn')),
                   items: pendingPayouts
@@ -657,6 +736,7 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
                     final chosen = pendingPayouts.firstWhere((p) => p.id == id);
                     setState(() {
                       _selectedPayoutId = id;
+                      _payoutDate = circle.dueDateForMonth(chosen.monthNumber);
                       if (_payoutAllocs.length == 1) {
                         _payoutAllocs.first.amountCtrl.text =
                             chosen.expectedAmount.amount.toString();
