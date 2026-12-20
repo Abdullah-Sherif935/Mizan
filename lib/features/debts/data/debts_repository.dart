@@ -177,6 +177,42 @@ class DebtPaymentRecord {
   }
 }
 
+class DebtReminderRecord {
+  const DebtReminderRecord({
+    required this.id,
+    required this.userId,
+    required this.debtId,
+    required this.plannedAmount,
+    required this.currencyCode,
+    required this.remindAt,
+    required this.isCompleted,
+    this.note,
+  });
+
+  final String id;
+  final String userId;
+  final String debtId;
+  final Money plannedAmount;
+  final String currencyCode;
+  final DateTime remindAt;
+  final bool isCompleted;
+  final String? note;
+
+  factory DebtReminderRecord.fromMap(Map<String, dynamic> map) {
+    final cur = (map['currency_code'] as String?) ?? 'EGP';
+    return DebtReminderRecord(
+      id: map['id'] as String,
+      userId: map['user_id'] as String,
+      debtId: map['debt_id'] as String,
+      plannedAmount: Money.fromDynamic(map['planned_amount'], currencyCode: cur),
+      currencyCode: cur,
+      remindAt: DateTime.parse(map['remind_at'] as String),
+      isCompleted: (map['is_completed'] as bool?) ?? false,
+      note: map['note'] as String?,
+    );
+  }
+}
+
 class DebtsRepository {
   DebtsRepository(this._client, this._syncEngine);
   final SupabaseClient _client;
@@ -252,6 +288,72 @@ class DebtsRepository {
           .toList(),
       emptyFallback: () => const [],
     );
+  }
+
+  /// Updates or clears the overall due date on an existing debt record.
+  Future<void> updateDebtDueDate({
+    required String debtId,
+    DateTime? dueDate,
+  }) async {
+    await _client
+        .from('debts')
+        .update({'due_date': dueDate?.toIso8601String().split('T').first})
+        .eq('id', debtId);
+  }
+
+  /// Fetches scheduled repayment/collection installment reminders (all or for a specific debt).
+  Future<List<DebtReminderRecord>> fetchDebtReminders({String? debtId}) async {
+    final uid = _client.auth.currentUser?.id ?? 'anon';
+    final cacheKey = debtId == null ? 'debt_reminders_all_$uid' : 'debt_reminders_$debtId';
+    return OfflineCacheHelper.fetchWithCache<List<DebtReminderRecord>>(
+      localDb: _syncEngine.localDb,
+      cacheKey: cacheKey,
+      isOnline: _syncEngine.isOnline,
+      fetchRemote: () async {
+        var q = _client.from('debt_reminders').select();
+        if (debtId != null) {
+          q = q.eq('debt_id', debtId);
+        }
+        final rows = await q
+            .order('is_completed', ascending: true)
+            .order('remind_at', ascending: true);
+        return (rows as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map(DebtReminderRecord.fromMap)
+          .toList(),
+      emptyFallback: () => const [],
+    );
+  }
+
+  Future<void> createDebtReminder({
+    required String userId,
+    required String debtId,
+    required Money plannedAmount,
+    required DateTime remindAt,
+    String? note,
+  }) async {
+    await _client.from('debt_reminders').insert({
+      'user_id': userId,
+      'debt_id': debtId,
+      'planned_amount': plannedAmount.toDbString(),
+      'currency_code': plannedAmount.currencyCode,
+      'remind_at': remindAt.toUtc().toIso8601String(),
+      'note': note?.trim().isEmpty == true ? null : note?.trim(),
+      'is_completed': false,
+    });
+  }
+
+  Future<void> toggleDebtReminderCompleted(String reminderId, bool isCompleted) async {
+    await _client
+        .from('debt_reminders')
+        .update({'is_completed': isCompleted})
+        .eq('id', reminderId);
+  }
+
+  Future<void> deleteDebtReminder(String reminderId) async {
+    await _client.from('debt_reminders').delete().eq('id', reminderId);
   }
 
   /// Atomic multi-account loan receipt (1 debt, 1 journal entry, N account debit legs + 1 Payables credit leg).
@@ -378,4 +480,17 @@ final debtsListProvider = FutureProvider<List<DebtRecord>>((ref) async {
   final user = ref.watch(currentUserProvider);
   if (user == null) return [];
   return ref.watch(debtsRepositoryProvider).fetchDebts();
+});
+
+final allDebtRemindersProvider = FutureProvider<List<DebtReminderRecord>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return [];
+  return ref.watch(debtsRepositoryProvider).fetchDebtReminders();
+});
+
+final debtRemindersByDebtProvider =
+    FutureProvider.family<List<DebtReminderRecord>, String>((ref, debtId) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return [];
+  return ref.watch(debtsRepositoryProvider).fetchDebtReminders(debtId: debtId);
 });

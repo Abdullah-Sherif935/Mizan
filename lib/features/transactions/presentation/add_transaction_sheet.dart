@@ -456,13 +456,17 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
       }
 
       invalidateFinancialProviders(ref);
-      // Fire instant background budget threshold alert if this expense pushed any budget >= 80% / 100%
+      // Fire instant background budget threshold alert if this expense pushed any monthly OR project budget >= 80% / 100%
       if (_tabCtrl.index == 0 && op.status == SyncOpStatus.synced) {
         final prefs = ref.read(preferencesProvider);
-        ref.read(budgetProgressProvider.future).then((budgets) {
+        Future.wait([
+          ref.read(budgetProgressProvider.future).catchError((_) => const <BudgetProgressItem>[]),
+          ref.read(projectsListProvider.future).catchError((_) => const <ProjectSummary>[]),
+        ]).then((results) {
           return NotificationService.instance.checkAndNotifyBudgets(
             prefs: prefs,
-            budgets: budgets,
+            budgets: results[0] as List<BudgetProgressItem>,
+            projects: results[1] as List<ProjectSummary>,
           );
         }).catchError((_) {});
       }

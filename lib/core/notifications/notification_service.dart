@@ -10,6 +10,7 @@ import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 import '../../features/budgets/data/budgets_repository.dart';
 import '../../features/debts/data/debts_repository.dart';
+import '../../features/projects/data/projects_repository.dart';
 import '../../features/recurring/data/recurring_repository.dart';
 import '../../features/settings/presentation/preferences_controller.dart';
 import '../config/supabase_client.dart';
@@ -42,8 +43,10 @@ class NotificationService {
 
   static const int _dailyReminderId = 1001;
   static const int _debtBaseId = 2000;
+  static const int _debtInstallmentBaseId = 2500;
   static const int _recurringBaseId = 3000;
   static const int _budgetBaseId = 4000;
+  static const int _projectBudgetBaseId = 4500;
   static const int _testNotificationId = 9001;
 
   final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
@@ -294,10 +297,12 @@ class NotificationService {
     _currentFcmToken = null;
   }
 
-  /// Cancels old scheduled notifications and schedules fresh Daily, Debt, and Recurring background reminders.
+  /// Cancels old scheduled notifications and schedules fresh Daily, Debt (due dates + custom
+  /// installment date/time reminders), and Recurring background reminders.
   Future<void> rescheduleAll({
     required UserPreferences prefs,
     List<DebtRecord> debts = const [],
+    List<DebtReminderRecord> debtReminders = const [],
     List<RecurringRule> recurringRules = const [],
   }) async {
     await initialize();
@@ -407,6 +412,53 @@ class NotificationService {
           }
           idx++;
         }
+
+        // 2b. Custom Debt Installment Reminders (exact user-chosen date, time & planned amount)
+        final debtById = {for (final d in debts) d.id: d};
+        int instIdx = 0;
+        for (final rem in debtReminders) {
+          if (instIdx >= 60) break;
+          if (rem.isCompleted) continue;
+          final debt = debtById[rem.debtId];
+          if (debt != null &&
+              (debt.status == DebtStatus.settled || debt.status == DebtStatus.cancelled)) {
+            continue;
+          }
+          final localTime = rem.remindAt.toLocal();
+          final scheduled = tz.TZDateTime(
+            tz.local,
+            localTime.year,
+            localTime.month,
+            localTime.day,
+            localTime.hour,
+            localTime.minute,
+          );
+          if (!scheduled.isAfter(now)) continue;
+
+          final person = debt?.counterpartyName ?? (isAr ? 'دين' : 'Debt');
+          final noteSuffix =
+              (rem.note != null && rem.note!.trim().isNotEmpty) ? ' (${rem.note!.trim()})' : '';
+          await _local.zonedSchedule(
+            id: _debtInstallmentBaseId + instIdx,
+            title: isAr ? 'موعد سداد دين: $person' : 'Debt Repayment Reminder: $person',
+            body: isAr
+                ? 'المبلغ المحدد: ${rem.plannedAmount.format()}$noteSuffix'
+                : 'Planned amount: ${rem.plannedAmount.format()}$noteSuffix',
+            scheduledDate: scheduled,
+            notificationDetails: const NotificationDetails(
+              android: AndroidNotificationDetails(
+                _chDebtId,
+                'Debt Due Reminders',
+                importance: Importance.high,
+                priority: Priority.high,
+                icon: '@mipmap/ic_launcher',
+              ),
+              iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+            ),
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          );
+          instIdx++;
+        }
       }
 
       // 3. Recurring Transaction Reminders (on nextRunDate at 9:00 AM)
@@ -441,14 +493,63 @@ class NotificationService {
           }
           idx++;
         }
+
+        // 2b. Custom Debt Installment Reminders (exact user-chosen date, time & planned amount)
+        final debtById = {for (final d in debts) d.id: d};
+        int instIdx = 0;
+        for (final rem in debtReminders) {
+          if (instIdx >= 60) break;
+          if (rem.isCompleted) continue;
+          final debt = debtById[rem.debtId];
+          if (debt != null &&
+              (debt.status == DebtStatus.settled || debt.status == DebtStatus.cancelled)) {
+            continue;
+          }
+          final localTime = rem.remindAt.toLocal();
+          final scheduled = tz.TZDateTime(
+            tz.local,
+            localTime.year,
+            localTime.month,
+            localTime.day,
+            localTime.hour,
+            localTime.minute,
+          );
+          if (!scheduled.isAfter(now)) continue;
+
+          final person = debt?.counterpartyName ?? (isAr ? 'دين' : 'Debt');
+          final noteSuffix =
+              (rem.note != null && rem.note!.trim().isNotEmpty) ? ' (${rem.note!.trim()})' : '';
+          await _local.zonedSchedule(
+            id: _debtInstallmentBaseId + instIdx,
+            title: isAr ? 'موعد سداد دين: $person' : 'Debt Repayment Reminder: $person',
+            body: isAr
+                ? 'المبلغ المحدد: ${rem.plannedAmount.format()}$noteSuffix'
+                : 'Planned amount: ${rem.plannedAmount.format()}$noteSuffix',
+            scheduledDate: scheduled,
+            notificationDetails: const NotificationDetails(
+              android: AndroidNotificationDetails(
+                _chDebtId,
+                'Debt Due Reminders',
+                importance: Importance.high,
+                priority: Priority.high,
+                icon: '@mipmap/ic_launcher',
+              ),
+              iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+            ),
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          );
+          instIdx++;
+        }
       }
     } catch (_) {}
   }
 
-  /// Checks active budgets after an expense and fires an instant alert if 80% or 100% is crossed.
+  /// Checks BOTH active monthly budgets (overall + category) AND active project budgets
+  /// after an expense and fires an instant alert if 80% or 100% is crossed.
   Future<void> checkAndNotifyBudgets({
     required UserPreferences prefs,
     required List<BudgetProgressItem> budgets,
+    List<ProjectSummary> projects = const [],
   }) async {
     if (!prefs.notificationsEnabled || !prefs.budgetAlertsEnabled || !isMobileNative) return;
     await initialize();
@@ -476,6 +577,45 @@ class NotificationService {
       try {
         await _local.show(
           id: _budgetBaseId + (idx++),
+          title: title,
+          body: body,
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              _chBudgetId,
+              'Budget Limit Alerts',
+              importance: Importance.high,
+              priority: Priority.high,
+              icon: '@mipmap/ic_launcher',
+            ),
+            iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+          ),
+        );
+      } catch (_) {}
+    }
+
+    // Also alert on Project Budgets (80% / 100%)
+    int projIdx = 0;
+    for (final p in projects) {
+      if (p.status != ProjectStatus.active || p.budgetAmount == null) continue;
+      final ratio = p.budgetUsageRatio;
+      if (ratio == null || ratio < 0.8) continue;
+      final isOver = p.isOverBudget || ratio >= 1.0;
+      final level = isOver ? 'over' : 'near';
+      final dedupeKey = 'proj_${p.id}_${level}_$today';
+      if (_notifiedBudgetKeys.contains(dedupeKey)) continue;
+      _notifiedBudgetKeys.add(dedupeKey);
+
+      final pct = (ratio * 100).toStringAsFixed(0);
+      final title = isOver
+          ? (isAr ? 'تجاوزت ميزانية المشروع!' : 'Project Budget Exceeded!')
+          : (isAr ? 'اقتربت من ميزانية المشروع' : 'Approaching Project Budget');
+      final body = isAr
+          ? '${p.name}: وصل الصرف إلى ${p.totalSpent.format()} من ${p.budgetAmount!.format()} ($pct%)'
+          : '${p.name}: spent ${p.totalSpent.format()} of ${p.budgetAmount!.format()} ($pct%)';
+
+      try {
+        await _local.show(
+          id: _projectBudgetBaseId + (projIdx++),
           title: title,
           body: body,
           notificationDetails: const NotificationDetails(
@@ -542,11 +682,14 @@ Future<void> refreshUserNotifications(WidgetRef ref) async {
   }
 
   final debts = ref.read(debtsListProvider).asData?.value ?? const <DebtRecord>[];
+  final debtReminders =
+      ref.read(allDebtRemindersProvider).asData?.value ?? const <DebtReminderRecord>[];
   final recurring = ref.read(recurringRulesProvider).asData?.value ?? const <RecurringRule>[];
 
   await svc.rescheduleAll(
     prefs: prefs,
     debts: debts,
+    debtReminders: debtReminders,
     recurringRules: recurring,
   );
 }

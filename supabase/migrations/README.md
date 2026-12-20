@@ -1,6 +1,6 @@
 # Mizan Supabase Migrations
 
-All 14 migrations below have been applied directly to the connected Mizan Supabase project (`wfnpqxywslryoyxpniwa`, PostgreSQL 17.12):
+All 15 migrations below have been applied directly to the connected Mizan Supabase project (`wfnpqxywslryoyxpniwa`, PostgreSQL 17.12):
 
 | Version | Name | Summary |
 |---|---|---|
@@ -18,6 +18,7 @@ All 14 migrations below have been applied directly to the connected Mizan Supaba
 | `202612190933...` | `0012_mizan_notifications_and_fcm_tokens` | Notification preferences on `user_preferences` + RLS-protected `user_device_tokens` table for Firebase FCM push tokens |
 | `202612190950...` | `0013_mizan_project_income_expense_mode` | Added `tracking_mode` (`expense_only` \| `income_and_expense`) on `projects`, enabled income tagging on dual-mode projects in `post_income` & `edit_journal_entry`, and added `total_income`, `income_count`, and `net_profit` to `get_projects_summary` & `get_project_cost_report` |
 | `202612191008...` | `0014_mizan_project_icons` | Added customizable `icon` column to `projects` and exposed `icon` + `color_hex` in `get_projects_summary` & `get_project_cost_report` |
+| `20261220113500` | `0015_mizan_debt_reminders` | Created RLS-protected `debt_reminders` table (`planned_amount`, `remind_at`, `note`, `is_completed`) with composite ownership FK to `debts(id, user_id)` for scheduled installment reminders |
 
 To pull the full declarative DDL snapshot with Supabase CLI on any workstation:
 ```bash

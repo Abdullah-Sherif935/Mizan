@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../core/l10n/app_localizations.dart';
+import '../../../core/notifications/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
@@ -22,7 +23,7 @@ final _debtAllocationsProvider =
   return ref.watch(debtsRepositoryProvider).fetchAllocations(debtId);
 });
 
-enum DebtSheetMode { payment, addMore }
+enum DebtSheetMode { payment, addMore, schedule }
 
 class _SplitLeg {
   _SplitLeg({this.accountId, String amount = ''})
@@ -50,12 +51,18 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
   final _formKey = GlobalKey<FormState>();
   final _amountCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _remAmountCtrl = TextEditingController();
+  final _remNoteCtrl = TextEditingController();
   late DebtSheetMode _mode;
   String? _accountId;
   DateTime _entryDate = DateTime.now();
+  DateTime? _dueDate;
+  DateTime _remDate = DateTime.now().add(const Duration(days: 7));
+  TimeOfDay _remTime = const TimeOfDay(hour: 10, minute: 0);
   bool _splitMode = false;
   final List<_SplitLeg> _splitLegs = [];
   bool _saving = false;
+  bool _savingReminder = false;
   String? _error;
 
   bool get _canPay =>
@@ -72,8 +79,21 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
     if (_mode == DebtSheetMode.payment && widget.debt.remainingAmount.isPositive) {
       _amountCtrl.text = widget.debt.remainingAmount.amount.toStringAsFixed(2);
     }
+    _dueDate = widget.debt.dueDate;
     _accountId = widget.debt.accountId;
     _addSplitLeg();
+  }
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _notesCtrl.dispose();
+    _remAmountCtrl.dispose();
+    _remNoteCtrl.dispose();
+    for (final l in _splitLegs) {
+      l.dispose();
+    }
+    super.dispose();
   }
 
   void _switchMode(DebtSheetMode next) {
@@ -96,16 +116,6 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
       if (mounted) setState(() {});
     });
     _splitLegs.add(leg);
-  }
-
-  @override
-  void dispose() {
-    _amountCtrl.dispose();
-    _notesCtrl.dispose();
-    for (final l in _splitLegs) {
-      l.dispose();
-    }
-    super.dispose();
   }
 
   Decimal get _splitTotal {
@@ -235,8 +245,10 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
     final paymentsAsync =
         ref.watch(_debtPaymentsProvider((id: debt.id, currency: debt.currencyCode)));
     final allocationsAsync = ref.watch(_debtAllocationsProvider(debt.id));
+    final remindersAsync = ref.watch(debtRemindersByDebtProvider(debt.id));
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final isAddMore = _mode == DebtSheetMode.addMore;
+    final isSchedule = _mode == DebtSheetMode.schedule;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 20, 20, bottomInset + 24),
@@ -269,22 +281,35 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
 
-            // Mode switcher: Record Payment vs Add More to this same Debt
+            // Mode switcher: Record Payment vs Add More vs Repayment Schedule & Reminders
             if (_canAddMore) ...[
               const SizedBox(height: 14),
               SegmentedButton<DebtSheetMode>(
                 showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6, vertical: 6)),
+                ),
                 segments: [
                   ButtonSegment(
                     value: DebtSheetMode.payment,
                     enabled: _canPay,
-                    icon: const Icon(Icons.payments_outlined, size: 18),
+                    icon: const Icon(Icons.payments_outlined, size: 16),
                     label: Text(l10n.t('record_payment'), maxLines: 1, softWrap: false),
                   ),
                   ButtonSegment(
                     value: DebtSheetMode.addMore,
-                    icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                    icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
                     label: Text(l10n.t('add_to_debt_short'), maxLines: 1, softWrap: false),
+                  ),
+                  ButtonSegment(
+                    value: DebtSheetMode.schedule,
+                    icon: const Icon(Icons.alarm_add_rounded, size: 16),
+                    label: Text(
+                      l10n.isArabic ? 'المواعيد' : 'Schedule',
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
                   ),
                 ],
                 selected: {_mode},
@@ -303,7 +328,246 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
               ],
             ],
 
-            if ((_canPay && !isAddMore) || (_canAddMore && isAddMore)) ...[
+            // Schedule & Installment Reminders Mode
+            if (isSchedule) ...[
+              const SizedBox(height: 12),
+              Card(
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.event_available_outlined, color: AppColors.primary),
+                  title: Text(
+                    l10n.isArabic ? 'تاريخ الاستحقاق النهائي للدين' : 'Overall Debt Due Date',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    _dueDate != null
+                        ? DateFormat.yMMMd(l10n.locale.languageCode).format(_dueDate!)
+                        : (l10n.isArabic ? 'غير محدد' : 'Not set'),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_dueDate != null)
+                        IconButton(
+                          tooltip: l10n.t('delete'),
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () async {
+                            await ref.read(debtsRepositoryProvider).updateDebtDueDate(
+                                  debtId: debt.id,
+                                  dueDate: null,
+                                );
+                            setState(() => _dueDate = null);
+                            invalidateFinancialProviders(ref);
+                            await refreshUserNotifications(ref);
+                          },
+                        ),
+                      TextButton(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _dueDate ?? DateTime.now().add(const Duration(days: 30)),
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2100),
+                          );
+                          if (picked != null) {
+                            await ref.read(debtsRepositoryProvider).updateDebtDueDate(
+                                  debtId: debt.id,
+                                  dueDate: picked,
+                                );
+                            setState(() => _dueDate = picked);
+                            invalidateFinancialProviders(ref);
+                            await refreshUserNotifications(ref);
+                          }
+                        },
+                        child: Text(l10n.isArabic ? 'تحديد' : 'Set'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                l10n.isArabic
+                    ? 'إضافة موعد سداد قسط وتذكير باليوم والساعة'
+                    : 'Schedule Repayment Installment Reminder',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _remAmountCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: l10n.isArabic
+                      ? 'المبلغ المخطط سداده (${debt.currencyCode})'
+                      : 'Planned Amount (${debt.currencyCode})',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: _remDate,
+                          firstDate: DateTime.now(),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) setState(() => _remDate = picked);
+                      },
+                      icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                      label: Text(DateFormat.yMMMd(l10n.locale.languageCode).format(_remDate)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showTimePicker(
+                          context: context,
+                          initialTime: _remTime,
+                        );
+                        if (picked != null) setState(() => _remTime = picked);
+                      },
+                      icon: const Icon(Icons.access_time_rounded, size: 16),
+                      label: Text(_remTime.format(context)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _remNoteCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.isArabic
+                      ? 'ملاحظة (مثلاً: القسط الأول بعد المرتب)'
+                      : 'Note (e.g. First installment after salary)',
+                ),
+              ),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: _savingReminder
+                    ? null
+                    : () async {
+                        final user = ref.read(currentUserProvider);
+                        if (user == null || _remAmountCtrl.text.trim().isEmpty) return;
+                        Money amt;
+                        try {
+                          amt = Money.parse(_remAmountCtrl.text, currencyCode: debt.currencyCode);
+                          if (!amt.isPositive) return;
+                        } catch (_) {
+                          return;
+                        }
+                        setState(() => _savingReminder = true);
+                        try {
+                          final remindAt = DateTime(
+                            _remDate.year,
+                            _remDate.month,
+                            _remDate.day,
+                            _remTime.hour,
+                            _remTime.minute,
+                          );
+                          await ref.read(debtsRepositoryProvider).createDebtReminder(
+                                userId: user.id,
+                                debtId: debt.id,
+                                plannedAmount: amt,
+                                remindAt: remindAt,
+                                note: _remNoteCtrl.text,
+                              );
+                          _remAmountCtrl.clear();
+                          _remNoteCtrl.clear();
+                          ref.invalidate(debtRemindersByDebtProvider(debt.id));
+                          ref.invalidate(allDebtRemindersProvider);
+                          await refreshUserNotifications(ref);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  l10n.isArabic
+                                      ? 'تم جدولة التذكير بنجاح! سيصلك إشعار في الموعد المحدد.'
+                                      : 'Repayment reminder scheduled successfully!',
+                                ),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) setState(() => _error = e.toString());
+                        } finally {
+                          if (mounted) setState(() => _savingReminder = false);
+                        }
+                      },
+                icon: const Icon(Icons.alarm_add_rounded, size: 18),
+                label: Text(l10n.isArabic ? 'حفظ موعد التذكير' : 'Save Reminder'),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                l10n.isArabic ? 'المواعيد المجدولة لهذا الدين' : 'Scheduled Reminders',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              remindersAsync.when(
+                loading: () => const LinearProgressIndicator(),
+                error: (e, _) => Text(e.toString()),
+                data: (rems) {
+                  if (rems.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        l10n.isArabic
+                            ? 'لا توجد مواعيد سداد مجدولة لهذا الدين بعد.'
+                            : 'No repayment reminders scheduled yet.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    );
+                  }
+                  return Column(
+                    children: rems.map((r) {
+                      final dt = DateFormat.yMMMd(l10n.locale.languageCode)
+                          .add_jm()
+                          .format(r.remindAt.toLocal());
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Checkbox(
+                          value: r.isCompleted,
+                          onChanged: (v) async {
+                            await ref
+                                .read(debtsRepositoryProvider)
+                                .toggleDebtReminderCompleted(r.id, v ?? false);
+                            ref.invalidate(debtRemindersByDebtProvider(debt.id));
+                            ref.invalidate(allDebtRemindersProvider);
+                            await refreshUserNotifications(ref);
+                          },
+                        ),
+                        title: Text(
+                          r.plannedAmount.format(),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            decoration: r.isCompleted ? TextDecoration.lineThrough : null,
+                          ),
+                        ),
+                        subtitle: Text(
+                          r.note != null && r.note!.isNotEmpty ? '$dt • ${r.note}' : dt,
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.expense),
+                          onPressed: () async {
+                            await ref.read(debtsRepositoryProvider).deleteDebtReminder(r.id);
+                            ref.invalidate(debtRemindersByDebtProvider(debt.id));
+                            ref.invalidate(allDebtRemindersProvider);
+                            await refreshUserNotifications(ref);
+                          },
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+            ],
+
+            if (!isSchedule && ((_canPay && !isAddMore) || (_canAddMore && isAddMore))) ...[
               const SizedBox(height: 10),
               Form(
                 key: _formKey,

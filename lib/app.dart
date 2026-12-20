@@ -156,8 +156,13 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
       }
     });
 
-    // Keep scheduled background reminders synced whenever debts or recurring rules update
+    // Keep scheduled background reminders synced whenever debts, installment schedules, or recurring rules update
     ref.listen<AsyncValue<List<DebtRecord>>>(debtsListProvider, (_, next) {
+      if (next.hasValue) {
+        refreshUserNotifications(ref).catchError((_) {});
+      }
+    });
+    ref.listen<AsyncValue<List<DebtReminderRecord>>>(allDebtRemindersProvider, (_, next) {
       if (next.hasValue) {
         refreshUserNotifications(ref).catchError((_) {});
       }

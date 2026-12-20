@@ -152,6 +152,7 @@ class _DebtList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final allReminders = ref.watch(allDebtRemindersProvider).asData?.value ?? const [];
     if (items.isEmpty) {
       return EmptyStateView(
         icon: Icons.handshake_outlined,
@@ -173,6 +174,9 @@ class _DebtList extends ConsumerWidget {
               ? AppColors.debtIOwe
               : AppColors.debtOwedToMe;
           final statusLabel = l10n.t('status_${d.status.dbValue}');
+          final activeRemCount = allReminders
+              .where((r) => r.debtId == d.id && !r.isCompleted)
+              .length;
 
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -242,11 +246,44 @@ class _DebtList extends ConsumerWidget {
                       backgroundColor: accent.withValues(alpha: 0.14),
                     ),
                   ),
-                  if (d.dueDate != null) ...[
+                  if (d.dueDate != null || activeRemCount > 0) ...[
                     const SizedBox(height: 8),
-                    Text(
-                      '${l10n.t('due_date')}: ${DateFormat.yMMMd(l10n.locale.languageCode).format(d.dueDate!)}',
-                      style: Theme.of(context).textTheme.bodySmall,
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (d.dueDate != null)
+                          Text(
+                            '${l10n.t('due_date')}: ${DateFormat.yMMMd(l10n.locale.languageCode).format(d.dueDate!)}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        if (activeRemCount > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.alarm_rounded, size: 13, color: AppColors.primary),
+                                const SizedBox(width: 4),
+                                Text(
+                                  l10n.isArabic
+                                      ? '$activeRemCount موعد سداد مجدول'
+                                      : '$activeRemCount reminder(s)',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                   if (d.status != DebtStatus.cancelled) ...[
@@ -307,6 +344,23 @@ class _DebtList extends ConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton.filledTonal(
+                          tooltip: l10n.isArabic ? 'جدولة مواعيد السداد والتذكير' : 'Repayment Schedule & Reminders',
+                          onPressed: () {
+                            showModalBottomSheet<void>(
+                              context: context,
+                              useRootNavigator: true,
+                              isScrollControlled: true,
+                              useSafeArea: true,
+                              builder: (_) => DebtPaymentSheet(
+                                debt: d,
+                                initialMode: DebtSheetMode.schedule,
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.alarm_add_rounded, size: 19),
                         ),
                       ],
                     ),

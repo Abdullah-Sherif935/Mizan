@@ -288,6 +288,28 @@ class SettingsScreen extends ConsumerWidget {
                   SwitchListTile(
                     dense: true,
                     title: Text(l10n.t('debt_reminders')),
+                    subtitle: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l10n.isArabic
+                                ? 'يذكّرك بمواعيد الأقساط والاستحقاق المحددة داخل كل دين'
+                                : 'Reminds you on due dates & installment schedules set inside each debt',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () => context.go('/debts'),
+                          child: Text(l10n.isArabic ? 'جدولة' : 'Schedule'),
+                        ),
+                      ],
+                    ),
                     secondary: const Icon(Icons.handshake_outlined),
                     value: prefs.debtRemindersEnabled,
                     onChanged: (v) async {
@@ -299,6 +321,28 @@ class SettingsScreen extends ConsumerWidget {
                   SwitchListTile(
                     dense: true,
                     title: Text(l10n.t('recurring_reminders')),
+                    subtitle: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l10n.isArabic
+                                ? 'يذكّرك بالفواتير والرواتب والاشتراكات في موعد استحقاقها'
+                                : 'Reminds you on scheduled bills, rent, salary, and subscriptions',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () => context.push('/recurring'),
+                          child: Text(l10n.isArabic ? 'إدارة' : 'Manage'),
+                        ),
+                      ],
+                    ),
                     secondary: const Icon(Icons.repeat_rounded),
                     value: prefs.recurringRemindersEnabled,
                     onChanged: (v) async {
@@ -310,6 +354,28 @@ class SettingsScreen extends ConsumerWidget {
                   SwitchListTile(
                     dense: true,
                     title: Text(l10n.t('budget_alerts')),
+                    subtitle: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l10n.isArabic
+                                ? 'ينبّهك عند الوصول لـ 80% أو 100% من الميزانية الشهرية أو ميزانية أي مشروع'
+                                : 'Alerts at 80% & 100% of Monthly Budgets (overall/category) AND Project Budgets',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () => context.push('/budgets'),
+                          child: Text(l10n.isArabic ? 'الميزانيات' : 'Budgets'),
+                        ),
+                      ],
+                    ),
                     secondary: const Icon(Icons.pie_chart_outline),
                     value: prefs.budgetAlertsEnabled,
                     onChanged: (v) async {
