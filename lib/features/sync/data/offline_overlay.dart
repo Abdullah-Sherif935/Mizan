@@ -103,6 +103,51 @@ class OfflineOverlay {
             final dir = _str(p, 'p_direction');
             addDelta(accId, dir == 'decrease' ? _neg(amt) : amt);
           }
+        case SyncOpType.editJournalEntry:
+        case SyncOpType.reverseJournalEntry:
+          // 1. Reverse the original transaction's balance effect
+          final origType = _str(p, '_orig_entry_type');
+          final origAcc = _str(p, '_orig_account_id');
+          final origCounter = _str(p, '_orig_counterparty_account_id');
+          final origCur = currencies[origAcc];
+          if (origType != null && origAcc != null && origCur != null) {
+            final origAmt = _money(p, '_orig_amount', origCur);
+            final origFee = _money(p, '_orig_fee_amount', origCur);
+            if (origType == 'income') {
+              addDelta(origAcc, _neg(origAmt));
+            } else if (origType == 'expense') {
+              addDelta(origAcc, origAmt);
+            } else if (origType == 'transfer') {
+              addDelta(origAcc, origAmt + origFee);
+              if (origCounter != null && currencies[origCounter] == origCur) {
+                addDelta(origCounter, _neg(origAmt));
+              }
+            }
+          }
+          // 2. For editJournalEntry, apply the replacement transaction's balance effect
+          if (op.type == SyncOpType.editJournalEntry) {
+            final newType = _str(p, 'p_entry_type');
+            final newAcc = _str(p, 'p_account_id');
+            final newCounter = _str(p, 'p_counterparty_account_id');
+            final newCur = currencies[newAcc];
+            if (newType != null && newAcc != null && newCur != null) {
+              final newAmt = _money(p, 'p_amount', newCur);
+              final newFee = _money(p, 'p_fee_amount', newCur);
+              if (newType == 'income') {
+                addDelta(newAcc, newAmt);
+              } else if (newType == 'expense') {
+                addDelta(newAcc, _neg(newAmt));
+              } else if (newType == 'transfer') {
+                addDelta(newAcc, _neg(newAmt + newFee));
+                if (newCounter != null && currencies[newCounter] == newCur) {
+                  addDelta(newCounter, newAmt);
+                }
+              } else if (newType == 'adjustment') {
+                final dir = _str(p, 'p_adjustment_direction');
+                addDelta(newAcc, dir == 'decrease' ? _neg(newAmt) : newAmt);
+              }
+            }
+          }
         case SyncOpType.createDebt:
           final accId = _str(p, 'p_account_id');
           final cur = _str(p, 'p_currency_code') ?? currencies[accId];
@@ -395,6 +440,41 @@ class OfflineOverlay {
         if (accCur == cur) {
           periodExpenses = periodExpenses + _money(p, 'p_fee_amount', cur);
         }
+      } else if (op.type == SyncOpType.editJournalEntry ||
+          op.type == SyncOpType.reverseJournalEntry) {
+        // Subtract original if its date fell inside [period]
+        final origDate = _parseDate(p, '_orig_entry_date', op.createdAt);
+        final origCur = _str(p, '_orig_currency_code') ??
+            accCurrencies[_str(p, '_orig_account_id')] ??
+            cur;
+        if (origCur == cur &&
+            !origDate.isBefore(period.startUtc) &&
+            origDate.isBefore(period.endUtc)) {
+          final origType = _str(p, '_orig_entry_type');
+          if (origType == 'income') {
+            periodIncome = periodIncome - _money(p, '_orig_amount', cur);
+          } else if (origType == 'expense') {
+            periodExpenses = periodExpenses - _money(p, '_orig_amount', cur);
+          } else if (origType == 'transfer') {
+            periodExpenses = periodExpenses - _money(p, '_orig_fee_amount', cur);
+          }
+        }
+        // Add replacement if editJournalEntry and its date falls inside [period]
+        if (op.type == SyncOpType.editJournalEntry) {
+          final newCur = accCurrencies[_str(p, 'p_account_id')] ?? origCur;
+          if (newCur == cur &&
+              !date.isBefore(period.startUtc) &&
+              date.isBefore(period.endUtc)) {
+            final newType = _str(p, 'p_entry_type');
+            if (newType == 'income') {
+              periodIncome = periodIncome + _money(p, 'p_amount', cur);
+            } else if (newType == 'expense') {
+              periodExpenses = periodExpenses + _money(p, 'p_amount', cur);
+            } else if (newType == 'transfer') {
+              periodExpenses = periodExpenses + _money(p, 'p_fee_amount', cur);
+            }
+          }
+        }
       }
     }
 
@@ -429,16 +509,49 @@ class OfflineOverlay {
     final projCur = {for (final p in baseProjects) p.id: p.currencyCode};
 
     for (final op in pendingOps) {
-      final projId = _str(op.payload, 'p_project_id');
-      if (projId == null || !projCur.containsKey(projId)) continue;
-      final cur = projCur[projId]!;
-      final amt = _money(op.payload, 'p_amount', cur);
-      if (op.type == SyncOpType.postExpense) {
-        expDeltas[projId] = (expDeltas[projId] ?? Money.zero(currencyCode: cur)) + amt;
-        expCounts[projId] = (expCounts[projId] ?? 0) + 1;
-      } else if (op.type == SyncOpType.postIncome) {
-        incDeltas[projId] = (incDeltas[projId] ?? Money.zero(currencyCode: cur)) + amt;
-        incCounts[projId] = (incCounts[projId] ?? 0) + 1;
+      if (op.type == SyncOpType.postExpense || op.type == SyncOpType.postIncome) {
+        final projId = _str(op.payload, 'p_project_id');
+        if (projId == null || !projCur.containsKey(projId)) continue;
+        final cur = projCur[projId]!;
+        final amt = _money(op.payload, 'p_amount', cur);
+        if (op.type == SyncOpType.postExpense) {
+          expDeltas[projId] = (expDeltas[projId] ?? Money.zero(currencyCode: cur)) + amt;
+          expCounts[projId] = (expCounts[projId] ?? 0) + 1;
+        } else {
+          incDeltas[projId] = (incDeltas[projId] ?? Money.zero(currencyCode: cur)) + amt;
+          incCounts[projId] = (incCounts[projId] ?? 0) + 1;
+        }
+      } else if (op.type == SyncOpType.editJournalEntry ||
+          op.type == SyncOpType.reverseJournalEntry) {
+        final p = op.payload;
+        final origProj = _str(p, '_orig_project_id');
+        final origType = _str(p, '_orig_entry_type');
+        if (origProj != null && projCur.containsKey(origProj)) {
+          final cur = projCur[origProj]!;
+          final origAmt = _money(p, '_orig_amount', cur);
+          if (origType == 'expense') {
+            expDeltas[origProj] = (expDeltas[origProj] ?? Money.zero(currencyCode: cur)) - origAmt;
+            expCounts[origProj] = (expCounts[origProj] ?? 0) - 1;
+          } else if (origType == 'income') {
+            incDeltas[origProj] = (incDeltas[origProj] ?? Money.zero(currencyCode: cur)) - origAmt;
+            incCounts[origProj] = (incCounts[origProj] ?? 0) - 1;
+          }
+        }
+        if (op.type == SyncOpType.editJournalEntry) {
+          final newProj = _str(p, 'p_project_id');
+          final newType = _str(p, 'p_entry_type');
+          if (newProj != null && projCur.containsKey(newProj)) {
+            final cur = projCur[newProj]!;
+            final newAmt = _money(p, 'p_amount', cur);
+            if (newType == 'expense') {
+              expDeltas[newProj] = (expDeltas[newProj] ?? Money.zero(currencyCode: cur)) + newAmt;
+              expCounts[newProj] = (expCounts[newProj] ?? 0) + 1;
+            } else if (newType == 'income') {
+              incDeltas[newProj] = (incDeltas[newProj] ?? Money.zero(currencyCode: cur)) + newAmt;
+              incCounts[newProj] = (incCounts[newProj] ?? 0) + 1;
+            }
+          }
+        }
       }
     }
 
@@ -450,6 +563,8 @@ class OfflineOverlay {
       if (dExp == null && dInc == null) return p;
       final newSpent = p.totalSpent + (dExp ?? Money.zero(currencyCode: p.currencyCode));
       final newInc = p.totalIncome + (dInc ?? Money.zero(currencyCode: p.currencyCode));
+      final newExpCount = (p.expenseCount + (expCounts[p.id] ?? 0)).clamp(0, 1 << 30);
+      final newIncCount = (p.incomeCount + (incCounts[p.id] ?? 0)).clamp(0, 1 << 30);
       return ProjectSummary(
         id: p.id,
         name: p.name,
@@ -463,9 +578,9 @@ class OfflineOverlay {
         startDate: p.startDate,
         targetEndDate: p.targetEndDate,
         totalSpent: newSpent,
-        expenseCount: p.expenseCount + (expCounts[p.id] ?? 0),
+        expenseCount: newExpCount,
         totalIncome: newInc,
-        incomeCount: p.incomeCount + (incCounts[p.id] ?? 0),
+        incomeCount: newIncCount,
         netProfit: newInc - newSpent,
         remainingBudget: p.budgetAmount != null ? (p.budgetAmount! - newSpent) : null,
         createdAt: p.createdAt,
@@ -561,18 +676,24 @@ class OfflineOverlay {
         case SyncOpType.postAdjustment:
           entryType = JournalEntryType.adjustment;
           accountId = _str(p, 'p_account_id');
+        case SyncOpType.editJournalEntry:
+          final rawType = _str(p, 'p_entry_type');
+          if (rawType == null) continue;
+          entryType = JournalEntryType.fromDb(rawType);
+          accountId = _str(p, 'p_account_id');
+          counterpartyId = _str(p, 'p_counterparty_account_id');
         default:
           continue;
       }
 
       final acc = accountId != null ? accMap[accountId] : null;
       final counterAcc = counterpartyId != null ? accMap[counterpartyId] : null;
-      final cur = acc?.currencyCode ?? fallbackCurrency;
+      final cur = acc?.currencyCode ?? _str(p, '_orig_currency_code') ?? fallbackCurrency;
       final catId = _str(p, 'p_category_id');
       final cat = catId != null ? catMap[catId] : null;
       final projId = _str(p, 'p_project_id');
       final proj = projId != null ? projMap[projId] : null;
-      if (op.type == SyncOpType.postTransfer) {
+      if (op.type == SyncOpType.postTransfer || entryType == JournalEntryType.transfer) {
         fee = _money(p, 'p_fee_amount', cur);
       } else {
         fee = Money.zero(currencyCode: cur);
@@ -608,6 +729,19 @@ class OfflineOverlay {
     }
 
     return records;
+  }
+
+  /// Returns IDs of server transactions superseded by a pending offline edit or delete.
+  static Set<String> supersededEntryIds(List<SyncOperation> pendingOps) {
+    final ids = <String>{};
+    for (final op in pendingOps) {
+      if (op.type == SyncOpType.editJournalEntry ||
+          op.type == SyncOpType.reverseJournalEntry) {
+        final id = _str(op.payload, 'p_entry_id');
+        if (id != null) ids.add(id);
+      }
+    }
+    return ids;
   }
 
   /// Filters and sorts a list of [TransactionRecord]s in memory (used for offline queries

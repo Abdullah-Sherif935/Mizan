@@ -126,7 +126,13 @@ class SyncEngine {
 
     try {
       final rpcName = _mapRpcName(op.type);
-      await executeRpc(rpcName, op.payload).timeout(const Duration(seconds: 8));
+      final rpcPayload = Map<String, dynamic>.from(op.payload)
+        ..removeWhere((k, _) => k.startsWith('_'));
+      if (op.type == SyncOpType.editJournalEntry ||
+          op.type == SyncOpType.reverseJournalEntry) {
+        rpcPayload.remove('p_idempotency_key');
+      }
+      await executeRpc(rpcName, rpcPayload).timeout(const Duration(seconds: 8));
       final done = syncing.copyWith(
         status: SyncOpStatus.synced,
         lastError: null,
@@ -168,6 +174,10 @@ class SyncEngine {
         return 'post_transfer';
       case SyncOpType.postAdjustment:
         return 'post_adjustment';
+      case SyncOpType.editJournalEntry:
+        return 'edit_journal_entry';
+      case SyncOpType.reverseJournalEntry:
+        return 'reverse_journal_entry';
       case SyncOpType.createDebt:
         return 'create_debt_entry';
       case SyncOpType.createMultiAccountLoan:

@@ -134,14 +134,28 @@ class TransactionsRepository {
     await _syncEngine.localDb.saveCache(key, capped);
   }
 
+  Future<Set<String>> _loadSupersededIds(String? uid) async {
+    if (uid == null) return const {};
+    final pending = await _syncEngine.localDb.getOperations(
+      uid,
+      statuses: OfflineOverlay.activePendingStatuses,
+    );
+    return OfflineOverlay.supersededEntryIds(pending);
+  }
+
   Future<List<TransactionRecord>> _loadOfflineFilteredSnapshot(
     String? uid,
     TransactionFilter filter,
   ) async {
     if (uid == null) return const [];
     final raw = await _syncEngine.localDb.readCache('txns_snapshot_$uid');
+    final superseded = await _loadSupersededIds(uid);
     final cached = raw is List
-        ? raw.cast<Map<String, dynamic>>().map(TransactionRecord.fromMap).toList()
+        ? raw
+            .cast<Map<String, dynamic>>()
+            .map(TransactionRecord.fromMap)
+            .where((t) => !superseded.contains(t.id))
+            .toList()
         : const <TransactionRecord>[];
     final pending = await _loadPendingTransactions(uid, filter);
     return OfflineOverlay.filterAndSortTransactions([...pending, ...cached], filter);
@@ -199,7 +213,11 @@ class TransactionsRepository {
         await _mergeIntoLocalSnapshot(uid, maps);
       }
 
-      final remote = maps.map(TransactionRecord.fromMap).toList();
+      final superseded = await _loadSupersededIds(uid);
+      final remote = maps
+          .map(TransactionRecord.fromMap)
+          .where((t) => !superseded.contains(t.id))
+          .toList();
       if (page == 0) {
         final pending = await _loadPendingTransactions(uid, filter);
         if (pending.isNotEmpty) {
@@ -253,16 +271,21 @@ class TransactionsRepository {
       final query = _applyFilter(
         _client
             .from('journal_entries')
-            .select('entry_type, currency_code, amount, fee_amount'),
+            .select('id, entry_type, currency_code, amount, fee_amount'),
         filter,
         forcePostedOnly: true,
       );
 
       final rows = (await query.timeout(OfflineCacheHelper.defaultTimeout)) as List;
+      final superseded = await _loadSupersededIds(uid);
       var income = Money.zero(currencyCode: currencyCode);
       var expenses = Money.zero(currencyCode: currencyCode);
+      var remoteCount = 0;
 
       for (final raw in rows.cast<Map<String, dynamic>>()) {
+        final rowId = raw['id'] as String?;
+        if (rowId != null && superseded.contains(rowId)) continue;
+        remoteCount++;
         final rowCur = (raw['currency_code'] as String?) ?? currencyCode;
         if (rowCur != currencyCode) continue;
         final type = JournalEntryType.fromDb(raw['entry_type'] as String);
@@ -283,7 +306,7 @@ class TransactionsRepository {
       return FilteredTransactionTotals(
         totalIncome: income + pendingTotals.totalIncome,
         totalExpenses: expenses + pendingTotals.totalExpenses,
-        matchingCount: rows.length + pendingTotals.matchingCount,
+        matchingCount: remoteCount + pendingTotals.matchingCount,
       );
     } catch (_) {
       final all = await _loadOfflineFilteredSnapshot(uid, filter);
@@ -465,7 +488,8 @@ class TransactionsRepository {
     );
   }
 
-  /// Atomic double-entry transaction edit (reverses original + posts corrected entry + preserves attachments).
+  /// Offline-first atomic double-entry transaction edit (reverses original + posts corrected entry).
+  /// When offline or on network failure, queues locally with optimistic overlay and syncs automatically.
   Future<String> editTransaction({
     required String entryId,
     required JournalEntryType entryType,
@@ -479,8 +503,9 @@ class TransactionsRepository {
     required DateTime entryDate,
     String description = '',
     String? notes,
+    TransactionRecord? original,
   }) async {
-    final res = await _client.rpc('edit_journal_entry', params: {
+    final rpcParams = <String, dynamic>{
       'p_entry_id': entryId,
       'p_entry_type': entryType.dbValue,
       'p_account_id': accountId,
@@ -496,20 +521,94 @@ class TransactionsRepository {
               entryType == JournalEntryType.income)
           ? projectId
           : null,
-    });
-    return res.toString();
+    };
+
+    if (_syncEngine.isOnline) {
+      try {
+        final res = await _client
+            .rpc('edit_journal_entry', params: rpcParams)
+            .timeout(OfflineCacheHelper.defaultTimeout);
+        return res.toString();
+      } on PostgrestException {
+        rethrow;
+      } catch (_) {
+        // Network error -> fall through cleanly to offline queue below
+      }
+    }
+
+    final uid = original?.userId ?? _client.auth.currentUser?.id;
+    if (uid == null) throw Exception('Authentication required');
+
+    final queuePayload = Map<String, dynamic>.from(rpcParams);
+    if (original != null) {
+      queuePayload['_orig_entry_type'] = original.entryType.dbValue;
+      queuePayload['_orig_account_id'] = original.accountId;
+      queuePayload['_orig_counterparty_account_id'] = original.counterpartyAccountId;
+      queuePayload['_orig_amount'] = original.amount.toDbString();
+      queuePayload['_orig_fee_amount'] = original.feeAmount.toDbString();
+      queuePayload['_orig_currency_code'] = original.currencyCode;
+      queuePayload['_orig_project_id'] = original.projectId;
+      queuePayload['_orig_category_id'] = original.categoryId;
+      queuePayload['_orig_entry_date'] = original.entryDate.toUtc().toIso8601String();
+    }
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.editJournalEntry,
+      rpcParams: queuePayload,
+      attemptImmediateSync: false,
+    );
+    return 'pending_${op.id}';
   }
 
-  /// Auditable controlled reversal / cancellation (removes balance & income/expense impact cleanly).
+  /// Offline-first auditable controlled reversal / cancellation.
+  /// When offline or on network failure, queues locally with immediate balance restore & auto-syncs.
   Future<String> reverseEntry({
     required String entryId,
     required String reason,
+    TransactionRecord? original,
   }) async {
-    final res = await _client.rpc('reverse_journal_entry', params: {
+    final rpcParams = <String, dynamic>{
       'p_entry_id': entryId,
       'p_reason': reason.trim().isEmpty ? 'Deleted by user' : reason.trim(),
-    });
-    return res.toString();
+    };
+
+    if (_syncEngine.isOnline) {
+      try {
+        final res = await _client
+            .rpc('reverse_journal_entry', params: rpcParams)
+            .timeout(OfflineCacheHelper.defaultTimeout);
+        return res.toString();
+      } on PostgrestException {
+        rethrow;
+      } catch (_) {
+        // Network error -> fall through cleanly to offline queue below
+      }
+    }
+
+    final uid = original?.userId ?? _client.auth.currentUser?.id;
+    if (uid == null) throw Exception('Authentication required');
+
+    final queuePayload = Map<String, dynamic>.from(rpcParams);
+    if (original != null) {
+      queuePayload['_orig_entry_type'] = original.entryType.dbValue;
+      queuePayload['_orig_account_id'] = original.accountId;
+      queuePayload['_orig_counterparty_account_id'] = original.counterpartyAccountId;
+      queuePayload['_orig_amount'] = original.amount.toDbString();
+      queuePayload['_orig_fee_amount'] = original.feeAmount.toDbString();
+      queuePayload['_orig_currency_code'] = original.currencyCode;
+      queuePayload['_orig_project_id'] = original.projectId;
+      queuePayload['_orig_category_id'] = original.categoryId;
+      queuePayload['_orig_entry_date'] = original.entryDate.toUtc().toIso8601String();
+    }
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.reverseJournalEntry,
+      rpcParams: queuePayload,
+      attemptImmediateSync: false,
+    );
+    return 'pending_${op.id}';
   }
 }
 

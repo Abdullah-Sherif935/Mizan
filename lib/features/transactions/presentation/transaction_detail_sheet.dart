@@ -50,6 +50,7 @@ class _TransactionDetailSheetState extends ConsumerState<TransactionDetailSheet>
         await ref.read(transactionsRepositoryProvider).reverseEntry(
               entryId: widget.transaction.id,
               reason: 'Deleted/cancelled by user',
+              original: widget.transaction,
             );
       }
       invalidateFinancialProviders(ref);

@@ -23,6 +23,8 @@ enum SyncOpType {
   postExpense('post_expense'),
   postTransfer('post_transfer'),
   postAdjustment('post_adjustment'),
+  editJournalEntry('edit_journal_entry'),
+  reverseJournalEntry('reverse_journal_entry'),
   createDebt('create_debt'),
   createMultiAccountLoan('create_multi_account_loan'),
   addToDebt('add_to_debt'),

@@ -354,5 +354,130 @@ void main() {
       expect(projOnly.length, 2);
       expect(projOnly.every((t) => t.isPendingLocal), isTrue);
     });
+
+    test('Offline Edit & Delete transactions update balances/projects locally and strip internal metadata on sync', () async {
+      final now = DateTime.now().toUtc();
+      var online = false;
+      final sentCalls = <Map<String, dynamic>>[];
+
+      final engine = SyncEngine(
+        localDb: localDb,
+        isOnlineCheck: () => online,
+        executeRpc: (rpcName, params) async {
+          sentCalls.add({'rpc': rpcName, 'params': Map<String, dynamic>.from(params)});
+        },
+      );
+
+      final baseAccounts = [
+        FinancialAccount(
+          id: 'acc-bank',
+          userId: 'user-1',
+          ledgerAccountId: 'la-1',
+          name: 'حساب بنكي',
+          type: FinancialAccountType.bank,
+          currencyCode: 'EGP',
+          isLiability: false,
+          openingBalance: Money.zero(),
+          balance: Money.parse('7702'),
+          amountOwed: Money.zero(),
+          isArchived: false,
+          includeInNetWorth: true,
+          icon: 'account_balance',
+          colorHex: '#0F766E',
+          sortOrder: 0,
+          createdAt: now,
+        ),
+      ];
+      final baseProjects = [
+        ProjectSummary(
+          id: 'proj-printers',
+          name: 'الطابعات',
+          currencyCode: 'EGP',
+          status: ProjectStatus.active,
+          trackingMode: ProjectTrackingMode.incomeAndExpense,
+          colorHex: '#DC2626',
+          icon: 'print',
+          totalSpent: Money.parse('4950'),
+          expenseCount: 1,
+          totalIncome: Money.zero(),
+          incomeCount: 0,
+          netProfit: Money.parse('-4950'),
+          createdAt: now,
+        ),
+      ];
+
+      // 1. Offline Edit: attach existing 1,420 EGP income to project الطابعات
+      await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.editJournalEntry,
+        rpcParams: {
+          'p_entry_id': 'je-1420',
+          'p_entry_type': 'income',
+          'p_account_id': 'acc-bank',
+          'p_amount': '1420.0000',
+          'p_counterparty_account_id': null,
+          'p_fee_amount': '0.0000',
+          'p_category_id': null,
+          'p_adjustment_direction': 'increase',
+          'p_entry_date': now.toIso8601String(),
+          'p_description': 'طباعة اوراق امتحانات',
+          'p_notes': null,
+          'p_project_id': 'proj-printers',
+          '_orig_entry_type': 'income',
+          '_orig_account_id': 'acc-bank',
+          '_orig_amount': '1420.0000',
+          '_orig_fee_amount': '0.0000',
+          '_orig_currency_code': 'EGP',
+          '_orig_project_id': null,
+          '_orig_entry_date': now.toIso8601String(),
+        },
+        attemptImmediateSync: false,
+      );
+
+      // 2. Offline Delete: reverse an existing 500 EGP expense
+      await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.reverseJournalEntry,
+        rpcParams: {
+          'p_entry_id': 'je-del-500',
+          'p_reason': 'Deleted by user',
+          '_orig_entry_type': 'expense',
+          '_orig_account_id': 'acc-bank',
+          '_orig_amount': '500.0000',
+          '_orig_fee_amount': '0.0000',
+          '_orig_currency_code': 'EGP',
+          '_orig_entry_date': now.toIso8601String(),
+        },
+        attemptImmediateSync: false,
+      );
+
+      final pending = await localDb.getOperations(
+        'user-1',
+        statuses: OfflineOverlay.activePendingStatuses,
+      );
+      expect(pending.length, 2);
+
+      // Superseded IDs include both edited and deleted server entries
+      expect(OfflineOverlay.supersededEntryIds(pending), {'je-1420', 'je-del-500'});
+
+      // Bank balance: 7702 - 1420 + 1420 + 500 (deleted expense restored) = 8202
+      final updatedAccounts = OfflineOverlay.applyToAccounts(baseAccounts, pending);
+      expect(updatedAccounts.first.balance.toDbString(), '8202.0000');
+
+      // Project الطابعات: totalIncome = 1420, netProfit = 1420 - 4950 = -3530
+      final updatedProjects = OfflineOverlay.applyToProjects(baseProjects, pending);
+      expect(updatedProjects.first.totalIncome.toDbString(), '1420.0000');
+      expect(updatedProjects.first.netProfit.toDbString(), '-3530.0000');
+
+      // Reconnect & sync: internal _orig_* keys and p_idempotency_key must be stripped!
+      online = true;
+      final syncedCount = await engine.syncPendingQueue('user-1');
+      expect(syncedCount, 2);
+      expect(sentCalls[0]['rpc'], 'edit_journal_entry');
+      expect((sentCalls[0]['params'] as Map).keys.any((k) => k.toString().startsWith('_')), isFalse);
+      expect((sentCalls[0]['params'] as Map).containsKey('p_idempotency_key'), isFalse);
+      expect(sentCalls[1]['rpc'], 'reverse_journal_entry');
+      expect((sentCalls[1]['params'] as Map).keys.toSet(), {'p_entry_id', 'p_reason'});
+    });
   });
 }

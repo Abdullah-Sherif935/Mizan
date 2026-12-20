@@ -354,9 +354,13 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
           entryDate: _entryDate,
           description: _descCtrl.text,
           notes: _notesCtrl.text,
+          original: widget.existing,
         );
 
-        if (_attachmentBytes != null && _attachmentName != null && _attachmentMime != null) {
+        if (!newEntryId.startsWith('pending_') &&
+            _attachmentBytes != null &&
+            _attachmentName != null &&
+            _attachmentMime != null) {
           await repo.uploadAttachment(
             userId: user.id,
             journalEntryId: newEntryId,
@@ -692,7 +696,9 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
                           ? _projectId
                           : null,
                       decoration: InputDecoration(
-                        labelText: l10n.t('project_optional'),
+                        labelText: _tabCtrl.index == 1
+                            ? (l10n.isArabic ? 'المشروع (اختياري)' : 'Project (optional)')
+                            : l10n.t('project_optional'),
                         prefixIcon: const Icon(Icons.architecture_outlined),
                       ),
                       items: [

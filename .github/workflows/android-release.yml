@@ -143,17 +143,13 @@ jobs:
           name: Mizan v${{ steps.meta.outputs.version }} (Android APK)
           make_latest: true
           body: |
-            ## Mizan v1.0.8 — Personal Finance Management App (Android)
+            ## Mizan v${{ steps.meta.outputs.version }} — Personal Finance Management App (Android)
 
             Download **`Mizan.apk`** below to install or update Mizan seamlessly on Android (Android 6.0+ / API 23+).
 
-            ### What's New in v1.0.8
-            - **True Offline-First Mode + Silent Auto-Sync**: Full SQLite local caching across Home, Accounts, Transactions, Debts, Projects, and Categories. Record expenses, income, transfers, and debt operations offline with instant local balance updates — synced silently in FIFO order when internet returns.
-            - **All-Time Home Dashboard**: Removed the Home period switcher so Home always displays your true all-time Net Worth, Income, Expenses, Net Cash Flow, and Category Spending.
-            - **Projects: Expense-Only vs. Income & Expenses**: Choose whether each project tracks Expenses Only (e.g. Apartment Finishing) or Income & Expenses with automatic Net Profit calculation — only dual-mode projects appear in the Income transaction tab.
-            - **20 Curated Project Icons & 10 Color-Synced Swatches**: Personalize every project with custom icons and 10 brand-harmonious colors synced live across Projects, Project Details, and Transaction badges.
-            - **Add More to Existing Debt**: Add additional borrowed or lent amounts directly onto an existing debt record (`+ إضافة مبلغ`) across 1 or multiple accounts without creating duplicate cards.
-            - **All-Time Transactions Filter**: Added `الكل` (`All`) alongside Monthly and Yearly in the Transactions period switcher.
-            - **Background Notifications (Local Scheduled + Firebase FCM Push)**: Free offline daily reminders, debt due alerts, recurring bill reminders, budget threshold alerts, and real-time push notifications.
+            ### What's New in v1.0.9
+            - **Full Offline Edit & Delete Transactions**: Editing or deleting any existing transaction now works 100% offline with instant local updates to Account balances, Net Worth, Projects, and Transaction lists — and silently syncs in FIFO order when internet returns.
+            - **Cleaner Income Project Label**: Shows "المشروع (اختياري)" cleanly on the Income tab.
+            - Includes all v1.0.8 features: True Offline-First SQLite caching, All-Time Home Dashboard, Income & Expense Projects, 20 Curated Project Icons & 10 Color-Synced Swatches, Add More to Existing Debt, All-Time Transactions Filter, and Local + Firebase FCM Background Notifications.
           files: |
             build/app/outputs/flutter-apk/Mizan.apk
