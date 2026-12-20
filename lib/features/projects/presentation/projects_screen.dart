@@ -5,6 +5,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_brand.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../settings/presentation/preferences_controller.dart';
 import '../data/projects_repository.dart';
@@ -372,13 +373,22 @@ Future<void> showProjectFormSheet(
   );
 }
 
-class ProjectsScreen extends ConsumerWidget {
+class ProjectsScreen extends ConsumerStatefulWidget {
   const ProjectsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProjectsScreen> createState() => _ProjectsScreenState();
+}
+
+class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
+  bool _gridMode = true;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final projectsAsync = ref.watch(projectsListProvider);
+    final defaultCur = ref.watch(preferencesProvider).defaultCurrency;
+    final theme = Theme.of(context);
 
     Future<void> openProjectForm({ProjectSummary? existing}) =>
         showProjectFormSheet(context, ref, existing: existing);
@@ -386,6 +396,18 @@ class ProjectsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.t('projects_title')),
+        actions: [
+          IconButton(
+            tooltip: _gridMode
+                ? (l10n.isArabic ? 'عرض بطاقات عريضة' : 'Wide Cards View')
+                : (l10n.isArabic ? 'عرض شبكة بطاقات' : 'Grid Cards View'),
+            onPressed: () => setState(() => _gridMode = !_gridMode),
+            icon: Icon(
+              _gridMode ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: () async => invalidateFinancialProviders(ref),
@@ -406,197 +428,720 @@ class ProjectsScreen extends ConsumerWidget {
               );
             }
 
-            return ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
-              itemCount: projects.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final p = projects[index];
-                final accent = AppColors.parseHex(p.colorHex);
-                final statusLabel = l10n.t('project_status_${p.status.dbValue}');
+            // Compute aggregate totals in default currency for the overview strip & share %
+            var grandSpent = Money.zero(currencyCode: defaultCur);
+            var grandIncome = Money.zero(currencyCode: defaultCur);
+            int activeCount = 0;
+            for (final p in projects) {
+              if (p.status == ProjectStatus.active) activeCount++;
+              if (p.currencyCode == defaultCur) {
+                grandSpent = grandSpent + p.totalSpent;
+                grandIncome = grandIncome + p.totalIncome;
+              }
+            }
+            final grandSpentDouble = double.tryParse(grandSpent.toDbString()) ?? 0.0;
 
-                return MizanCard(
-                  onTap: () => context.push('/projects/${p.id}'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: accent.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(13),
-                              border: Border.all(
-                                color: accent.withValues(alpha: 0.28),
-                              ),
-                            ),
-                            child: Icon(projectIconData(p.icon), color: accent, size: 22),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        p.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium
-                                            ?.copyWith(fontWeight: FontWeight.w700),
-                                      ),
-                                    ),
-                                    if (p.trackingMode.supportsIncome) ...[
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.income.withValues(alpha: 0.14),
-                                          borderRadius: BorderRadius.circular(20),
-                                          border: Border.all(
-                                            color: AppColors.income.withValues(alpha: 0.35),
-                                          ),
-                                        ),
-                                        child: Text(
-                                          l10n.t('project_mode_income_and_expense'),
-                                          style: const TextStyle(
-                                            color: AppColors.income,
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                Text(
-                                  p.trackingMode.supportsIncome
-                                      ? (l10n.isArabic
-                                          ? '$statusLabel • ${p.incomeCount} دخل • ${p.expenseCount} مصروف • ${p.currencyCode}'
-                                          : '$statusLabel • ${p.incomeCount} income • ${p.expenseCount} expense • ${p.currencyCode}')
-                                      : (l10n.isArabic
-                                          ? '$statusLabel • ${p.expenseCount} مصروف • ${p.currencyCode}'
-                                          : '$statusLabel • ${p.expenseCount} expense(s) • ${p.currencyCode}'),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: l10n.t('edit_project'),
-                            onPressed: () => openProjectForm(existing: p),
-                            icon: const Icon(Icons.edit_outlined, size: 20),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      if (p.trackingMode.supportsIncome) ...[
-                        Row(
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final gridCols = width >= 960 ? 4 : (width >= 640 ? 3 : 2);
+
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 112),
+                  children: [
+                    // Top Projects Overview Strip
+                    MizanFadeSlide(
+                      offsetY: 10,
+                      child: MizanCard(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        child: Row(
                           children: [
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(l10n.t('project_income'),
-                                      style: Theme.of(context).textTheme.bodySmall),
-                                  AmountText(
-                                    money: p.totalIncome,
-                                    color: AppColors.income,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  Text(
+                                    l10n.isArabic ? 'إجمالي مصروفات المشاريع' : 'Total Projects Spend',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
-                                ],
-                              ),
-                            ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(l10n.t('monthly_expenses'),
-                                      style: Theme.of(context).textTheme.bodySmall),
+                                  const SizedBox(height: 3),
                                   AmountText(
-                                    money: p.totalSpent,
+                                    money: grandSpent,
                                     color: AppColors.expense,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(fontWeight: FontWeight.w700),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(l10n.t('project_net_profit'),
-                                      style: Theme.of(context).textTheme.bodySmall),
-                                  AmountText(
-                                    money: p.netProfit,
-                                    signed: true,
-                                    colorize: true,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
+                                    style: theme.textTheme.titleMedium
                                         ?.copyWith(fontWeight: FontWeight.w800),
                                   ),
                                 ],
                               ),
                             ),
-                          ],
-                        ),
-                      ] else
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(l10n.t('total_project_expenses'),
-                                    style: Theme.of(context).textTheme.bodySmall),
-                                AmountText(money: p.totalSpent, color: accent),
-                              ],
-                            ),
-                            if (p.budgetAmount != null)
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(l10n.t('budgets'),
-                                      style: Theme.of(context).textTheme.bodySmall),
-                                  AmountText(
-                                    money: p.budgetAmount!,
-                                    style: Theme.of(context).textTheme.bodyMedium,
-                                  ),
-                                ],
+                            if (grandIncome.isPositive) ...[
+                              Container(
+                                width: 1,
+                                height: 34,
+                                color: theme.dividerColor.withValues(alpha: 0.4),
+                                margin: const EdgeInsets.symmetric(horizontal: 12),
                               ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      l10n.isArabic ? 'إجمالي دخل المشاريع' : 'Total Projects Income',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: theme.colorScheme.onSurfaceVariant,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    AmountText(
+                                      money: grandIncome,
+                                      color: AppColors.income,
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(fontWeight: FontWeight.w800),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Text(
+                                l10n.isArabic
+                                    ? '$activeCount نشط'
+                                    : '$activeCount Active',
+                                style: TextStyle(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
-                      if (p.budgetUsageRatio != null) ...[
-                        const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: LinearProgressIndicator(
-                            value: p.budgetUsageRatio!.clamp(0.0, 1.0),
-                            minHeight: 7,
-                            color: p.isOverBudget ? AppColors.expense : accent,
-                            backgroundColor: accent.withValues(alpha: 0.15),
-                          ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    if (_gridMode)
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: projects.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: gridCols,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: width >= 640 ? 0.96 : 0.86,
                         ),
-                      ],
-                    ],
-                  ),
+                        itemBuilder: (context, index) {
+                          final p = projects[index];
+                          final spentVal = double.tryParse(p.totalSpent.toDbString()) ?? 0.0;
+                          final shareRatio = (p.currencyCode == defaultCur && grandSpentDouble > 0)
+                              ? (spentVal / grandSpentDouble).clamp(0.0, 1.0)
+                              : 0.0;
+                          return MizanFadeSlide(
+                            delayMs: (index % 8) * 45,
+                            offsetY: 12,
+                            child: _ProjectVisualTileCard(
+                              project: p,
+                              shareRatio: shareRatio,
+                              l10n: l10n,
+                              onTap: () => context.push('/projects/${p.id}'),
+                              onEdit: () => openProjectForm(existing: p),
+                            ),
+                          );
+                        },
+                      )
+                    else
+                      Column(
+                        children: [
+                          for (int index = 0; index < projects.length; index++)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: MizanFadeSlide(
+                                delayMs: (index % 8) * 45,
+                                offsetY: 12,
+                                child: _ProjectRichWideCard(
+                                  project: projects[index],
+                                  shareRatio: (projects[index].currencyCode == defaultCur &&
+                                          grandSpentDouble > 0)
+                                      ? ((double.tryParse(projects[index].totalSpent.toDbString()) ??
+                                                  0.0) /
+                                              grandSpentDouble)
+                                          .clamp(0.0, 1.0)
+                                      : 0.0,
+                                  l10n: l10n,
+                                  onTap: () => context.push('/projects/${projects[index].id}'),
+                                  onEdit: () => openProjectForm(existing: projects[index]),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                  ],
                 );
               },
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// Rich color-coded vertical fintech card for the 2/3/4-column Projects grid.
+class _ProjectVisualTileCard extends StatelessWidget {
+  const _ProjectVisualTileCard({
+    required this.project,
+    required this.shareRatio,
+    required this.l10n,
+    required this.onTap,
+    required this.onEdit,
+  });
+
+  final ProjectSummary project;
+  final double shareRatio;
+  final AppLocalizations l10n;
+  final VoidCallback onTap;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = project;
+    final accent = AppColors.parseHex(p.colorHex);
+    final accentDark = Color.lerp(accent, const Color(0xFF0B1120), 0.34) ?? accent;
+    final accentLight = Color.lerp(accent, Colors.white, 0.14) ?? accent;
+    final isDual = p.trackingMode.supportsIncome;
+    final progressValue = (p.budgetUsageRatio ?? shareRatio).clamp(0.0, 1.0);
+    final sharePct = (shareRatio * 100).round();
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [accentLight, accent, accentDark],
+          stops: const [0.0, 0.45, 1.0],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(alpha: 0.30),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(
+            children: [
+              // Subtle ambient decorative circles
+              Positioned(
+                top: -26,
+                right: -22,
+                child: Container(
+                  width: 92,
+                  height: 92,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.10),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: -34,
+                left: -18,
+                child: Container(
+                  width: 84,
+                  height: 84,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withValues(alpha: 0.10),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Top Row: Frosted Icon Badge + Edit Icon
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.32),
+                            ),
+                          ),
+                          child: Icon(
+                            projectIconData(p.icon),
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
+                        InkWell(
+                          onTap: onEdit,
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.edit_outlined,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Project Name (up to 2 lines cleanly)
+                    Text(
+                      p.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                        height: 1.22,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+
+                    // Mode / Count subtitle pill
+                    Row(
+                      children: [
+                        if (isDual)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.22),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              l10n.t('project_mode_income_and_expense'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          )
+                        else
+                          Text(
+                            l10n.isArabic
+                                ? '${p.expenseCount} مصروف • $sharePct%'
+                                : '${p.expenseCount} exp • $sharePct%',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.82),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
+                    ),
+
+                    const Spacer(),
+
+                    // Primary Financial Figure
+                    if (isDual) ...[
+                      Text(
+                        l10n.t('project_net_profit'),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.78),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      AmountText(
+                        money: p.netProfit,
+                        signed: true,
+                        color: Colors.white,
+                        style: const TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '+${p.totalIncome.amount.toStringAsFixed(0)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFF86EFAC),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            Flexible(
+                              child: Text(
+                                '-${p.totalSpent.amount.toStringAsFixed(0)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFFFCA5A5),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      Text(
+                        l10n.isArabic ? 'إجمالي الصرف' : 'Total Spent',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.78),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      AmountText(
+                        money: p.totalSpent,
+                        color: Colors.white,
+                        style: const TextStyle(
+                          fontSize: 17.5,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: progressValue,
+                          minHeight: 5,
+                          color: p.isOverBudget ? const Color(0xFFFCA5A5) : Colors.white,
+                          backgroundColor: Colors.white.withValues(alpha: 0.24),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Rich full-width gradient fintech card for the Wide Cards view mode.
+class _ProjectRichWideCard extends StatelessWidget {
+  const _ProjectRichWideCard({
+    required this.project,
+    required this.shareRatio,
+    required this.l10n,
+    required this.onTap,
+    required this.onEdit,
+  });
+
+  final ProjectSummary project;
+  final double shareRatio;
+  final AppLocalizations l10n;
+  final VoidCallback onTap;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = project;
+    final accent = AppColors.parseHex(p.colorHex);
+    final accentDark = Color.lerp(accent, const Color(0xFF0B1120), 0.34) ?? accent;
+    final accentLight = Color.lerp(accent, Colors.white, 0.12) ?? accent;
+    final statusLabel = l10n.t('project_status_${p.status.dbValue}');
+    final isDual = p.trackingMode.supportsIncome;
+    final sharePct = (shareRatio * 100).toStringAsFixed(1);
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [accentLight, accent, accentDark],
+          stops: const [0.0, 0.48, 1.0],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(alpha: 0.30),
+            blurRadius: 16,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(
+            children: [
+              Positioned(
+                top: -32,
+                right: -20,
+                child: Container(
+                  width: 118,
+                  height: 118,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.10),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.32),
+                            ),
+                          ),
+                          child: Icon(projectIconData(p.icon), color: Colors.white, size: 24),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      p.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 16,
+                                      ),
+                                    ),
+                                  ),
+                                  if (isDual) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.22),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        l10n.t('project_mode_income_and_expense'),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                isDual
+                                    ? (l10n.isArabic
+                                        ? '$statusLabel • ${p.incomeCount} دخل • ${p.expenseCount} مصروف • ${p.currencyCode}'
+                                        : '$statusLabel • ${p.incomeCount} income • ${p.expenseCount} expense • ${p.currencyCode}')
+                                    : (l10n.isArabic
+                                        ? '$statusLabel • ${p.expenseCount} مصروف • $sharePct% من الإنفاق'
+                                        : '$statusLabel • ${p.expenseCount} expense(s) • $sharePct% of spend'),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.82),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        InkWell(
+                          onTap: onEdit,
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.edit_outlined, size: 17, color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    if (isDual)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    l10n.t('project_income'),
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.78),
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                  AmountText(
+                                    money: p.totalIncome,
+                                    color: const Color(0xFF86EFAC),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    l10n.t('monthly_expenses'),
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.78),
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                  AmountText(
+                                    money: p.totalSpent,
+                                    color: const Color(0xFFFCA5A5),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    l10n.t('project_net_profit'),
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.78),
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                  AmountText(
+                                    money: p.netProfit,
+                                    signed: true,
+                                    color: Colors.white,
+                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.t('total_project_expenses'),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.80),
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                              AmountText(
+                                money: p.totalSpent,
+                                color: Colors.white,
+                                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
+                              ),
+                            ],
+                          ),
+                          if (p.budgetAmount != null)
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  l10n.t('budgets'),
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.78),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                AmountText(
+                                  money: p.budgetAmount!,
+                                  color: Colors.white,
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    if (p.budgetUsageRatio != null) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: p.budgetUsageRatio!.clamp(0.0, 1.0),
+                          minHeight: 6,
+                          color: p.isOverBudget ? const Color(0xFFFCA5A5) : Colors.white,
+                          backgroundColor: Colors.white.withValues(alpha: 0.24),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
