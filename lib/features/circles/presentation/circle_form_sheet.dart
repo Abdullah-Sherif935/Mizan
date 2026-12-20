@@ -589,7 +589,7 @@ class _CircleFormSheetState extends ConsumerState<CircleFormSheet> {
 
               // 10-Color Calm Accent Palette
               Text(
-                l10n.isArabic ? 'لون الجمعية' : 'Circle Color',
+                l10n.isArabic ? 'لون البطاقة' : 'Card Color',
                 style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
