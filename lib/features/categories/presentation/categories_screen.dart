@@ -4,6 +4,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../projects/domain/project_icons.dart';
 import '../data/categories_repository.dart';
 
 class CategoriesScreen extends ConsumerWidget {
@@ -18,6 +19,8 @@ class CategoriesScreen extends ConsumerWidget {
       final nameCtrl = TextEditingController();
       final nameArCtrl = TextEditingController();
       CategoryType type = CategoryType.expense;
+      final existingCount = categoriesAsync.asData?.value.length ?? 0;
+      String selectedColor = kProjectColors[existingCount % kProjectColors.length];
 
       await showModalBottomSheet<void>(
         context: context,
@@ -45,12 +48,46 @@ class CategoriesScreen extends ConsumerWidget {
                 const SizedBox(height: 12),
                 TextField(
                   controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Category Name (English)'),
+                  decoration: InputDecoration(
+                    labelText: l10n.isArabic ? 'اسم التصنيف' : 'Category Name (English)',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: nameArCtrl,
-                  decoration: const InputDecoration(labelText: 'اسم التصنيف (عربي - اختياري)'),
+                  decoration: InputDecoration(
+                    labelText: l10n.isArabic
+                        ? 'الاسم بالعربية (اختياري)'
+                        : 'Arabic Name (Optional)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: kProjectColors.map((hex) {
+                    final color = AppColors.parseHex(hex);
+                    final sel = selectedColor == hex;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => setS(() => selectedColor = hex),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: sel
+                              ? Border.all(
+                                  color: Theme.of(ctx).colorScheme.onSurface,
+                                  width: 2.5,
+                                )
+                              : null,
+                        ),
+                        child: sel ? const Icon(Icons.check, size: 16, color: Colors.white) : null,
+                      ),
+                    );
+                  }).toList(),
                 ),
                 const SizedBox(height: 16),
                 FilledButton(
@@ -60,8 +97,11 @@ class CategoriesScreen extends ConsumerWidget {
                     await ref.read(categoriesRepositoryProvider).createCategory(
                           userId: user.id,
                           name: nameCtrl.text,
-                          nameAr: nameArCtrl.text,
+                          nameAr: nameArCtrl.text.trim().isEmpty && l10n.isArabic
+                              ? nameCtrl.text
+                              : nameArCtrl.text,
                           type: type,
+                          colorHex: selectedColor,
                         );
                     ref.invalidate(categoriesProvider);
                     if (ctx.mounted) Navigator.of(ctx).pop();

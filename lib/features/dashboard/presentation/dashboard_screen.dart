@@ -566,13 +566,30 @@ class _SpendingChartCard extends StatelessWidget {
   final AsyncValue<List<CategorySpendingSlice>> asyncSlices;
   final bool isArabic;
 
+  /// High-contrast qualitative palette so adjacent donut slices are always immediately distinguishable.
+  static const List<Color> _distinctPalette = [
+    Color(0xFF0284C7), // Ocean Blue
+    Color(0xFFF59E0B), // Warm Amber
+    Color(0xFF7C3AED), // Royal Purple
+    Color(0xFFE11D48), // Crimson Rose
+    Color(0xFF0D9488), // Mizan Teal
+    Color(0xFFEA580C), // Vibrant Orange
+    Color(0xFF4F46E5), // Indigo
+    Color(0xFF10B981), // Emerald Green
+    Color(0xFFDB2777), // Magenta Pink
+    Color(0xFF0891B2), // Deep Cyan
+    Color(0xFF65A30D), // Lime Green
+    Color(0xFF64748B), // Slate Gray
+  ];
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return MizanCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 16),
           asyncSlices.when(
             loading: () => const SizedBox(height: 180, child: Center(child: CircularProgressIndicator())),
@@ -588,48 +605,92 @@ class _SpendingChartCard extends StatelessWidget {
                   ),
                 );
               }
+
+              final displayed = slices.take(8).toList();
+              final values = displayed
+                  .map((s) => double.tryParse(s.totalAmount.toDbString()) ?? 0.0)
+                  .toList();
+              final totalVal = values.fold<double>(0.0, (a, b) => a + b);
+
+              // Guarantee every slice gets a visually distinct, high-contrast color
+              Color sliceColorAt(int i) => _distinctPalette[i % _distinctPalette.length];
+
               return Column(
                 children: [
                   SizedBox(
-                    height: 180,
+                    height: 205,
                     child: PieChart(
                       PieChartData(
-                        centerSpaceRadius: 44,
-                        sectionsSpace: 2,
-                        sections: slices.take(6).map((s) {
-                          final val = double.tryParse(s.totalAmount.toDbString()) ?? 0;
-                          return PieChartSectionData(
-                            value: val,
-                            color: AppColors.parseHex(s.colorHex),
-                            radius: 42,
-                            showTitle: false,
-                          );
-                        }).toList(),
+                        centerSpaceRadius: 46,
+                        sectionsSpace: 2.5,
+                        sections: [
+                          for (int i = 0; i < displayed.length; i++)
+                            PieChartSectionData(
+                              value: values[i],
+                              color: sliceColorAt(i),
+                              radius: 48,
+                              showTitle: totalVal > 0 && (values[i] / totalVal) >= 0.07,
+                              title: totalVal > 0
+                                  ? '${((values[i] / totalVal) * 100).round()}%'
+                                  : '',
+                              titleStyle: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  ...slices.take(5).map((s) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: Row(
-                          children: [
+                  const SizedBox(height: 14),
+                  for (int i = 0; i < displayed.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 11,
+                            height: 11,
+                            decoration: BoxDecoration(
+                              color: sliceColorAt(i),
+                              borderRadius: BorderRadius.circular(3.5),
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              displayed[i].localizedName(isArabic),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          if (totalVal > 0) ...[
                             Container(
-                              width: 10,
-                              height: 10,
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: AppColors.parseHex(s.colorHex),
-                                shape: BoxShape.circle,
+                                color: sliceColorAt(i).withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '${((values[i] / totalVal) * 100).toStringAsFixed(1)}%',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: sliceColorAt(i),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Expanded(child: Text(s.localizedName(isArabic))),
-                            AmountText(
-                              money: s.totalAmount,
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
                           ],
-                        ),
-                      )),
+                          AmountText(
+                            money: displayed[i].totalAmount,
+                            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
               );
             },
