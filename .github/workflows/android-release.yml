@@ -33,6 +33,25 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Cache Gradle & Android build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Read app version from pubspec.yaml
+        id: meta
+        run: |
+          FULL_VER=$(awk '/^version:/ {print $2}' pubspec.yaml | tr -d '\r\n')
+          SEMVER="${FULL_VER%%+*}"
+          echo "full_version=$FULL_VER" >> "$GITHUB_OUTPUT"
+          echo "version=$SEMVER" >> "$GITHUB_OUTPUT"
+          echo "Detected Mizan version: v$SEMVER ($FULL_VER)"
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -80,13 +99,14 @@ jobs:
           storeFile=$KEYSTORE_PATH
           EOF
 
-      - name: Configure Firebase google-services.json (if secret present)
+      - name: Configure & Validate Firebase google-services.json (if secret present)
         env:
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.MIZAN_GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
             echo "$GOOGLE_SERVICES_JSON_B64" | tr -d '\r\n ' | base64 --decode > android/app/google-services.json
-            echo "Loaded Firebase google-services.json for FCM push notifications."
+            python3 -m json.tool android/app/google-services.json > /dev/null
+            echo "Validated Firebase google-services.json syntax cleanly for FCM push notifications."
           else
             echo "MIZAN_GOOGLE_SERVICES_JSON_BASE64 not set; building with local notifications only."
           fi
@@ -119,8 +139,8 @@ jobs:
       - name: Publish GitHub Release with direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.8
-          name: Mizan v1.0.8 (Android APK)
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: Mizan v${{ steps.meta.outputs.version }} (Android APK)
           make_latest: true
           body: |
             ## Mizan v1.0.8 — Personal Finance Management App (Android)
