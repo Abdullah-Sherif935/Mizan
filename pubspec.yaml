@@ -2,7 +2,7 @@ name: mizan
 description: "Mizan — Account-Based Personal Finance Management Application with Double-Entry Accounting."
 publish_to: 'none'
 
-version: 1.0.9+10
+version: 1.0.10+11
 
 environment:
   sdk: ^3.14.3
