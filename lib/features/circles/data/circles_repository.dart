@@ -193,6 +193,8 @@ class SavingsCircleSummary {
 
   Set<int> get paidMonths => contributions.map((c) => c.monthNumber).toSet();
 
+  int get remainingMonths => (totalMonths - paidMonths.length).clamp(0, totalMonths);
+
   int get nextUnpaidMonth {
     final paid = paidMonths;
     for (int m = 1; m <= totalMonths; m++) {

@@ -392,10 +392,17 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
                       ),
                       Expanded(
                         child: _MiniStat(
-                          label: l10n.t('circle_progress'),
+                          label: l10n.isArabic ? 'المتبقي' : 'Remaining',
                           child: Text(
-                            '${paidMonths.length} / ${circle.totalMonths}',
-                            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w800),
+                            circle.remainingMonths == 0
+                                ? (l10n.isArabic ? 'اكتملت ✓' : 'Done ✓')
+                                : (l10n.isArabic
+                                    ? '${circle.remainingMonths} / ${circle.totalMonths} شهور'
+                                    : '${circle.remainingMonths} / ${circle.totalMonths} mo'),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: circle.remainingMonths == 0 ? AppColors.income : null,
+                            ),
                           ),
                         ),
                       ),

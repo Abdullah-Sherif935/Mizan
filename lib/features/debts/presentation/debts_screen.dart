@@ -673,22 +673,61 @@ class _SavingsCirclesTab extends ConsumerWidget {
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text(
-                                      l10n.isArabic
-                                          ? 'الأقساط: ${c.paidMonths.length} من ${c.totalMonths} شهور'
-                                          : 'Installments: ${c.paidMonths.length} of ${c.totalMonths}',
-                                      style: theme.textTheme.labelSmall?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          l10n.isArabic
+                                              ? 'الأقساط: ${c.paidMonths.length} من ${c.totalMonths}'
+                                              : 'Paid: ${c.paidMonths.length} / ${c.totalMonths}',
+                                          style: theme.textTheme.labelSmall?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 7, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: (c.remainingMonths == 0
+                                                    ? AppColors.income
+                                                    : accent)
+                                                .withValues(alpha: isDark ? 0.22 : 0.12),
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            c.remainingMonths == 0
+                                                ? (l10n.isArabic ? 'اكتملت ✓' : 'Done ✓')
+                                                : (l10n.isArabic
+                                                    ? (c.remainingMonths == 1
+                                                        ? 'متبقي شهر'
+                                                        : c.remainingMonths == 2
+                                                            ? 'متبقي شهران'
+                                                            : 'متبقي ${c.remainingMonths} شهور')
+                                                    : '${c.remainingMonths} mo left'),
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: c.remainingMonths == 0
+                                                  ? AppColors.income
+                                                  : accent,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                     if (nextPayout != null)
-                                      Text(
-                                        l10n.isArabic
-                                            ? 'القبض القادم: شهر ${nextPayout.monthNumber} (${nextPayout.expectedAmount.format(locale: 'ar')})'
-                                            : 'Next payout: M${nextPayout.monthNumber} (${nextPayout.expectedAmount.format()})',
-                                        style: theme.textTheme.labelSmall?.copyWith(
-                                          color: AppColors.warning,
-                                          fontWeight: FontWeight.w700,
+                                      Flexible(
+                                        child: Text(
+                                          l10n.isArabic
+                                              ? 'القبض القادم: ش${nextPayout.monthNumber} (${nextPayout.expectedAmount.format(locale: 'ar')})'
+                                              : 'Next: M${nextPayout.monthNumber} (${nextPayout.expectedAmount.format()})',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.labelSmall?.copyWith(
+                                            color: AppColors.warning,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                         ),
                                       ),
                                   ],

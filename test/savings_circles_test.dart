@@ -263,6 +263,7 @@ void main() {
       expect(d.periodExpenses.isZero, isTrue);
       expect(updatedCircles.first.status, SavingsCircleStatus.completed);
       expect(updatedCircles.first.paidCount, 10);
+      expect(updatedCircles.first.remainingMonths, 0);
     });
 
     test('Multiple simultaneous Gam’eyas keep owedToMe and iOwe strictly separated', () {

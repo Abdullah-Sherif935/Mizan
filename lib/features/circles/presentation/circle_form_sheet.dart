@@ -205,6 +205,19 @@ class _CircleFormSheetState extends ConsumerState<CircleFormSheet> {
       return;
     }
 
+    final totalCommit = monthly * Decimal.fromInt(months);
+    final totalPayoutSum = payoutInputs.fold(
+      Decimal.zero,
+      (acc, p) => acc + p.expectedAmount.amount,
+    );
+    if (totalPayoutSum > totalCommit) {
+      final excess = totalPayoutSum - totalCommit;
+      setState(() => _error = l10n.isArabic
+          ? 'مجموع مبالغ القبض (${Money.fromDecimal(totalPayoutSum, currencyCode: _currency).format(locale: 'ar')}) يتجاوز إجمالي أقساط الجمعية (${Money.fromDecimal(totalCommit, currencyCode: _currency).format(locale: 'ar')}) بمقدار ${Money.fromDecimal(excess, currencyCode: _currency).format(locale: 'ar')} — لا يمكن حفظ الجمعية.'
+          : 'Total payouts (${Money.fromDecimal(totalPayoutSum, currencyCode: _currency).format()}) exceed total installments (${Money.fromDecimal(totalCommit, currencyCode: _currency).format()}) by ${Money.fromDecimal(excess, currencyCode: _currency).format()}.');
+      return;
+    }
+
     setState(() {
       _saving = true;
       _error = null;
@@ -258,6 +271,8 @@ class _CircleFormSheetState extends ConsumerState<CircleFormSheet> {
     final totalCommit = _totalCommitment;
     final totalPayout = _totalExpectedPayouts;
     final payoutMatches = totalCommit > Decimal.zero && totalCommit == totalPayout;
+    final payoutExceeds = totalCommit > Decimal.zero && totalPayout > totalCommit;
+    final payoutExcess = payoutExceeds ? (totalPayout - totalCommit) : Decimal.zero;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -557,30 +572,68 @@ class _CircleFormSheetState extends ConsumerState<CircleFormSheet> {
 
               if (totalCommit > Decimal.zero) ...[
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                   decoration: BoxDecoration(
-                    color: (payoutMatches ? AppColors.income : AppColors.warning)
+                    color: (payoutExceeds
+                            ? AppColors.expense
+                            : (payoutMatches ? AppColors.income : AppColors.warning))
                         .withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: (payoutExceeds
+                              ? AppColors.expense
+                              : (payoutMatches ? AppColors.income : AppColors.warning))
+                          .withValues(alpha: 0.35),
+                    ),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        l10n.isArabic
-                            ? 'إجمالي الأقساط: ${Money.fromDecimal(totalCommit, currencyCode: _currency).format(locale: l10n.locale.languageCode)}'
-                            : 'Total Installments: ${Money.fromDecimal(totalCommit, currencyCode: _currency).format(locale: l10n.locale.languageCode)}',
-                        style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            l10n.isArabic
+                                ? 'إجمالي الأقساط: ${Money.fromDecimal(totalCommit, currencyCode: _currency).format(locale: l10n.locale.languageCode)}'
+                                : 'Total Installments: ${Money.fromDecimal(totalCommit, currencyCode: _currency).format(locale: l10n.locale.languageCode)}',
+                            style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            l10n.isArabic
+                                ? 'إجمالي القبض: ${Money.fromDecimal(totalPayout, currencyCode: _currency).format(locale: l10n.locale.languageCode)}'
+                                : 'Total Payout: ${Money.fromDecimal(totalPayout, currencyCode: _currency).format(locale: l10n.locale.languageCode)}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: payoutExceeds
+                                  ? AppColors.expense
+                                  : (payoutMatches ? AppColors.income : AppColors.warning),
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        l10n.isArabic
-                            ? 'إجمالي القبض: ${Money.fromDecimal(totalPayout, currencyCode: _currency).format(locale: l10n.locale.languageCode)}'
-                            : 'Total Payout: ${Money.fromDecimal(totalPayout, currencyCode: _currency).format(locale: l10n.locale.languageCode)}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: payoutMatches ? AppColors.income : AppColors.warning,
+                      if (payoutExceeds) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.warning_amber_rounded,
+                                size: 17, color: AppColors.expense),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                l10n.isArabic
+                                    ? 'تنبيه: مجموع القبض أكبر من إجمالي الأقساط بـ ${Money.fromDecimal(payoutExcess, currencyCode: _currency).format(locale: 'ar')}! عدّل مبالغ القبض لتتمكن من الحفظ.'
+                                    : 'Warning: Total payouts exceed installments by ${Money.fromDecimal(payoutExcess, currencyCode: _currency).format()}! Adjust payout amounts to save.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: AppColors.expense,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -633,7 +686,7 @@ class _CircleFormSheetState extends ConsumerState<CircleFormSheet> {
               ],
               const SizedBox(height: 18),
               FilledButton(
-                onPressed: _saving ? null : _submit,
+                onPressed: (_saving || payoutExceeds) ? null : _submit,
                 child: _saving
                     ? const SizedBox(
                         width: 20,
