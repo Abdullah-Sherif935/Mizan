@@ -52,6 +52,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   final _searchCtrl = TextEditingController();
   final _minCtrl = TextEditingController();
   final _maxCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
 
   final List<TransactionRecord> _items = [];
   FilteredTransactionTotals _totals = FilteredTransactionTotals.zero();
@@ -170,18 +171,23 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     _searchCtrl.dispose();
     _minCtrl.dispose();
     _maxCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _load({bool reset = false}) async {
+  Future<void> _load({bool reset = false, bool preserveScroll = false}) async {
     if (!reset && _loading) return;
     final reqId = ++_requestSeq;
     final currency = ref.read(preferencesProvider).defaultCurrency;
+    final savedOffset = (preserveScroll && _scrollCtrl.hasClients) ? _scrollCtrl.offset : 0.0;
+    final fetchCount = (preserveScroll && _items.length > _pageSize)
+        ? (((_items.length + _pageSize - 1) ~/ _pageSize) * _pageSize)
+        : _pageSize;
 
     setState(() {
       _loading = true;
       _error = null;
-      if (reset) {
+      if (reset && !preserveScroll) {
         _page = 0;
         _hasMore = true;
         _items.clear();
@@ -195,7 +201,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           repo.fetchTransactions(
             filter: _filter,
             page: 0,
-            pageSize: _pageSize,
+            pageSize: fetchCount,
           ),
           repo.fetchFilteredTotals(
             filter: _filter,
@@ -206,11 +212,21 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         final fetched = results[0] as List<TransactionRecord>;
         final totals = results[1] as FilteredTransactionTotals;
         setState(() {
-          _items.addAll(fetched);
+          _items
+            ..clear()
+            ..addAll(fetched);
           _totals = totals;
-          _page = 1;
-          _hasMore = fetched.length == _pageSize;
+          _page = (fetched.length / _pageSize).ceil().clamp(1, 1 << 20);
+          _hasMore = fetched.length == fetchCount;
         });
+        if (preserveScroll && savedOffset > 0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _scrollCtrl.hasClients) {
+              final maxExtent = _scrollCtrl.position.maxScrollExtent;
+              _scrollCtrl.jumpTo(savedOffset.clamp(0.0, maxExtent));
+            }
+          });
+        }
       } else {
         final fetched = await repo.fetchTransactions(
           filter: _filter,
@@ -515,10 +531,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final projects = ref.watch(projectsListProvider).asData?.value ?? [];
     final categories = ref.watch(categoriesProvider).asData?.value ?? [];
 
-    // Automatically refresh paginated list & filtered totals whenever any ledger mutation occurs
+    // Automatically refresh paginated list & filtered totals in-place without losing scroll position
     ref.listen<int>(transactionsRevisionProvider, (prev, next) {
       if (prev != null && prev != next) {
-        _load(reset: true);
+        _load(reset: true, preserveScroll: true);
       }
     });
 
@@ -888,7 +904,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           // 5. Paginated Transaction List with Project Color Identity & Badges
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () => _load(reset: true),
+              onRefresh: () => _load(reset: true, preserveScroll: true),
               child: _error != null && _items.isEmpty
                   ? ErrorStateView(message: _error!, onRetry: () => _load(reset: true))
                   : _items.isEmpty && !_loading
@@ -905,10 +921,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                               useSafeArea: true,
                               builder: (_) => const AddTransactionSheet(),
                             );
-                            _load(reset: true);
                           },
                         )
                       : ListView.builder(
+                          controller: _scrollCtrl,
                           padding: const EdgeInsets.fromLTRB(16, 2, 16, 116),
                           itemCount: _items.length + (_hasMore ? 1 : 0),
                           itemBuilder: (context, index) {
@@ -1114,14 +1130,13 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                         ),
                                         child: InkWell(
                                           onTap: () async {
-                                            final changed = await showModalBottomSheet<bool>(
+                                            await showModalBottomSheet<bool>(
                                               context: context,
                                               useRootNavigator: true,
                                               isScrollControlled: true,
                                               useSafeArea: true,
                                               builder: (_) => TransactionDetailSheet(transaction: t),
                                             );
-                                            if (changed == true) _load(reset: true);
                                           },
                                           child: Padding(
                                             padding: const EdgeInsets.fromLTRB(12, 14, 14, 14),
@@ -1131,14 +1146,13 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                       )
                                     : MizanCard(
                                         onTap: () async {
-                                          final changed = await showModalBottomSheet<bool>(
+                                          await showModalBottomSheet<bool>(
                                             context: context,
                                             useRootNavigator: true,
                                             isScrollControlled: true,
                                             useSafeArea: true,
                                             builder: (_) => TransactionDetailSheet(transaction: t),
                                           );
-                                          if (changed == true) _load(reset: true);
                                         },
                                         child: cardContent,
                                       ),
