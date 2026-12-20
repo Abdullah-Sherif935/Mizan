@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,7 +7,6 @@ import '../../../core/notifications/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
-import '../../../shared/widgets/mizan_brand.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../sync/data/sync_engine.dart';
 import 'preferences_controller.dart';
@@ -81,104 +81,6 @@ class SettingsScreen extends ConsumerWidget {
                       ref.read(preferencesProvider.notifier).setThemeMode(s.first),
                 ),
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    const MizanLogoBadge(size: 30),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(l10n.t('app_logo'),
-                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                          Text(
-                            l10n.t('choose_app_logo'),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: MizanLogoCatalog.presets.map((preset) {
-                    final selected = prefs.logoKey == preset.key;
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => ref.read(preferencesProvider.notifier).setLogoKey(preset.key),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        width: 104,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? theme.colorScheme.primary.withValues(alpha: 0.12)
-                              : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: selected
-                                ? theme.colorScheme.primary
-                                : theme.dividerColor.withValues(alpha: 0.45),
-                            width: selected ? 2 : 1,
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                MizanLogoBadge(size: 40, presetOverride: preset),
-                                if (selected)
-                                  Positioned(
-                                    top: -4,
-                                    right: -4,
-                                    child: Container(
-                                      width: 18,
-                                      height: 18,
-                                      decoration: BoxDecoration(
-                                        color: theme.colorScheme.primary,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: theme.colorScheme.surface,
-                                          width: 1.5,
-                                        ),
-                                      ),
-                                      child: const Icon(
-                                        Icons.check_rounded,
-                                        size: 12,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              preset.localizedName(l10n.isArabic),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                                color: selected
-                                    ? theme.colorScheme.primary
-                                    : theme.colorScheme.onSurface,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 16),
                 Text(l10n.t('language'),
                     style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 10),
@@ -188,8 +90,10 @@ class SettingsScreen extends ConsumerWidget {
                     ButtonSegment(value: 'ar', label: Text('العربية (RTL)')),
                   ],
                   selected: {prefs.localeCode},
-                  onSelectionChanged: (s) =>
-                      ref.read(preferencesProvider.notifier).setLocale(s.first),
+                  onSelectionChanged: (s) async {
+                    await ref.read(preferencesProvider.notifier).setLocale(s.first);
+                    await refreshUserNotifications(ref);
+                  },
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
@@ -224,20 +128,68 @@ class SettingsScreen extends ConsumerWidget {
                 const Divider(height: 1),
                 SwitchListTile(
                   title: Text(l10n.t('biometric_lock')),
+                  subtitle: Text(
+                    kIsWeb
+                        ? (l10n.isArabic
+                            ? 'متاح على تطبيق الهاتف فقط (أندرويد و iOS)'
+                            : 'Available on mobile app only (Android & iOS)')
+                        : (l10n.isArabic
+                            ? 'حماية التطبيق بالبصمة أو رمز قفل الهاتف عند الفتح'
+                            : 'Lock Mizan with fingerprint, face, or device PIN on open'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                   secondary: const Icon(Icons.fingerprint),
-                  value: prefs.biometricLockEnabled,
-                  onChanged: (v) async {
-                    if (v) {
-                      final supported = await ref.read(biometricServiceProvider).isSupported();
-                      if (!supported && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Biometric hardware is not available on this device.')),
-                        );
-                        return;
-                      }
-                    }
-                    await ref.read(preferencesProvider.notifier).setBiometricLock(v);
-                  },
+                  value: kIsWeb ? false : prefs.biometricLockEnabled,
+                  onChanged: kIsWeb
+                      ? null
+                      : (v) async {
+                          final bio = ref.read(biometricServiceProvider);
+                          if (v) {
+                            final supported = await bio.isSupported();
+                            if (!supported) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      l10n.isArabic
+                                          ? 'جهازك لا يحتوي على بصمة أو رمز قفل مفعّل حالياً.'
+                                          : 'No biometric or device lock screen is configured on this device.',
+                                    ),
+                                  ),
+                                );
+                              }
+                              return;
+                            }
+                          }
+                          final verified = await bio.authenticate(
+                            localizedReason: v
+                                ? (l10n.isArabic
+                                    ? 'أكّد هويتك لتفعيل قفل التطبيق'
+                                    : 'Verify your identity to enable App Lock')
+                                : (l10n.isArabic
+                                    ? 'أكّد هويتك لإلغاء قفل التطبيق'
+                                    : 'Verify your identity to disable App Lock'),
+                          );
+                          if (!verified) return;
+                          await ref.read(preferencesProvider.notifier).setBiometricLock(v);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  v
+                                      ? (l10n.isArabic
+                                          ? 'تم تفعيل القفل البيومتري بنجاح.'
+                                          : 'Biometric App Lock enabled.')
+                                      : (l10n.isArabic
+                                          ? 'تم إيقاف القفل البيومتري.'
+                                          : 'Biometric App Lock disabled.'),
+                                ),
+                              ),
+                            );
+                          }
+                        },
                 ),
               ],
             ),
@@ -265,8 +217,22 @@ class SettingsScreen extends ConsumerWidget {
                   secondary: const Icon(Icons.notifications_active_outlined, color: AppColors.primary),
                   value: prefs.notificationsEnabled,
                   onChanged: (v) async {
-                    if (v) {
-                      await NotificationService.instance.requestPermissions();
+                    if (v && NotificationService.instance.isMobileNative) {
+                      final granted = await NotificationService.instance.requestPermissions();
+                      if (!granted) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                l10n.isArabic
+                                    ? 'يرجى السماح بالإشعارات لتطبيق ميزان من إعدادات الهاتف.'
+                                    : 'Please allow notifications for Mizan in your device Settings.',
+                              ),
+                            ),
+                          );
+                        }
+                        return;
+                      }
                     }
                     await ref.read(preferencesProvider.notifier).setNotificationsEnabled(v);
                     await refreshUserNotifications(ref);
@@ -357,14 +323,24 @@ class SettingsScreen extends ConsumerWidget {
                     child: OutlinedButton.icon(
                       onPressed: () async {
                         final svc = NotificationService.instance;
-                        await svc.sendTestNotification(isArabic: l10n.isArabic);
+                        if (!svc.isMobileNative) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(l10n.t('test_notification_web_hint'))),
+                            );
+                          }
+                          return;
+                        }
+                        final sent = await svc.sendTestNotification(isArabic: l10n.isArabic);
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
-                                svc.isMobileNative
+                                sent
                                     ? l10n.t('test_notification_sent')
-                                    : l10n.t('test_notification_web_hint'),
+                                    : (l10n.isArabic
+                                        ? 'الإشعارات محظورة — يرجى تفعيلها من إعدادات الهاتف.'
+                                        : 'Notifications are blocked — please enable them in Phone Settings.'),
                               ),
                             ),
                           );
@@ -395,18 +371,49 @@ class SettingsScreen extends ConsumerWidget {
                       onPressed: syncState.isSyncing
                           ? null
                           : () async {
-                              await ref.read(syncControllerProvider.notifier).syncNow();
+                              final synced = await ref.read(syncControllerProvider.notifier).syncNow();
                               invalidateFinancialProviders(ref);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      synced > 0
+                                          ? (l10n.isArabic
+                                              ? 'تمت مزامنة $synced معاملة بنجاح.'
+                                              : 'Synced $synced operation(s) successfully.')
+                                          : (l10n.isArabic
+                                              ? 'جميع بياناتك محدّثة ومزامنة.'
+                                              : 'All data is already up to date.'),
+                                    ),
+                                  ),
+                                );
+                              }
                             },
                       icon: const Icon(Icons.sync),
                       label: Text(l10n.t('sync_now')),
                     ),
                   ],
                 ),
-                Text(
-                  'Status: ${syncState.isOnline ? 'Online' : 'Offline'} • '
-                  'Pending: ${syncState.pendingCount} • Conflicts: ${syncState.conflictCount}',
-                  style: theme.textTheme.bodySmall,
+                Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: syncState.isOnline ? AppColors.income : AppColors.warning,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.isArabic
+                            ? 'الحالة: ${syncState.isOnline ? 'متصل' : 'بدون إنترنت'} • قيد الانتظار: ${syncState.pendingCount} • تعارضات: ${syncState.conflictCount}'
+                            : 'Status: ${syncState.isOnline ? 'Online' : 'Offline'} • Pending: ${syncState.pendingCount} • Conflicts: ${syncState.conflictCount}',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
                 ),
                 if (syncState.conflictOps.isNotEmpty) ...[
                   const SizedBox(height: 10),

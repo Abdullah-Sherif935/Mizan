@@ -19,7 +19,10 @@ class BiometricService {
   Future<bool> isSupported() async {
     if (kIsWeb) return false;
     try {
-      return await _auth.isDeviceSupported() && await _auth.canCheckBiometrics;
+      final supported = await _auth.isDeviceSupported();
+      if (!supported) return false;
+      final canBio = await _auth.canCheckBiometrics;
+      return supported || canBio;
     } catch (_) {
       return false;
     }
@@ -28,7 +31,9 @@ class BiometricService {
   Future<bool> authenticate({required String localizedReason}) async {
     if (kIsWeb) return true;
     try {
-      return await _auth.authenticate(localizedReason: localizedReason);
+      return await _auth.authenticate(
+        localizedReason: localizedReason,
+      );
     } catch (_) {
       return false;
     }

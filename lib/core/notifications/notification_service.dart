@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -46,6 +47,7 @@ class NotificationService {
   static const int _testNotificationId = 9001;
 
   final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
+  StreamSubscription<String>? _tokenRefreshSub;
   bool _initialized = false;
   bool _firebaseReady = false;
   String? _currentFcmToken;
@@ -264,8 +266,9 @@ class NotificationService {
         );
       }
 
+      await _tokenRefreshSub?.cancel();
       // ignore: deprecated_member_use
-      messaging.onTokenRefresh.listen((newToken) async {
+      _tokenRefreshSub = messaging.onTokenRefresh.listen((newToken) async {
         _currentFcmToken = newToken;
         try {
           await client.from('user_device_tokens').upsert(
@@ -491,10 +494,12 @@ class NotificationService {
   }
 
   /// Fires an immediate test notification so the user can confirm background notifications work.
-  Future<void> sendTestNotification({required bool isArabic}) async {
+  /// Returns true if permission was granted and notification was dispatched on mobile.
+  Future<bool> sendTestNotification({required bool isArabic}) async {
     await initialize();
-    await requestPermissions();
-    if (!isMobileNative) return;
+    if (!isMobileNative) return false;
+    final granted = await requestPermissions();
+    if (!granted) return false;
     await _local.show(
       id: _testNotificationId,
       title: isArabic ? 'إشعار تجريبي من ميزان' : 'Mizan Test Notification',
@@ -512,6 +517,7 @@ class NotificationService {
         iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
       ),
     );
+    return true;
   }
 }
 

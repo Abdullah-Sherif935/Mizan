@@ -120,8 +120,7 @@ class MizanLogoBadge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final logoKey = presetOverride?.key ?? ref.watch(preferencesProvider).logoKey;
-    final preset = presetOverride ?? MizanLogoCatalog.byKey(logoKey);
+    final preset = presetOverride ?? MizanLogoCatalog.presets.first;
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 280),

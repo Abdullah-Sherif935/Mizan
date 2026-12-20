@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/l10n/app_localizations.dart';
 import 'core/notifications/notification_service.dart';
 import 'core/router/app_router.dart';
+import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'features/accounts/data/accounts_repository.dart';
 import 'features/auth/data/auth_repository.dart';
@@ -30,6 +32,10 @@ class MizanApp extends ConsumerStatefulWidget {
 
 class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver {
   String? _bootstrappedUserId;
+  bool _isLocked = false;
+  bool _authenticating = false;
+  bool _initialLockTriggered = false;
+  DateTime? _pausedAt;
 
   @override
   void initState() {
@@ -43,13 +49,47 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
     super.dispose();
   }
 
+  Future<void> _unlockWithBiometrics() async {
+    if (_authenticating || !_isLocked) return;
+    setState(() => _authenticating = true);
+    try {
+      final isAr = ref.read(preferencesProvider).localeCode == 'ar';
+      final ok = await ref.read(biometricServiceProvider).authenticate(
+            localizedReason: isAr
+                ? 'تحقق من هويتك لفتح تطبيق ميزان'
+                : 'Authenticate to unlock Mizan',
+          );
+      if (ok && mounted) {
+        setState(() => _isLocked = false);
+      }
+    } finally {
+      if (mounted) setState(() => _authenticating = false);
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.paused) {
+      _pausedAt = DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
       final sync = ref.read(syncControllerProvider);
       if (sync.isOnline) {
         ref.read(syncControllerProvider.notifier).syncNow();
       }
+      // Re-lock on mobile resume if Biometric Lock is enabled and app was backgrounded > 3s
+      final prefs = ref.read(preferencesProvider);
+      final user = ref.read(currentUserProvider);
+      final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
+      if (!kIsWeb &&
+          user != null &&
+          prefs.biometricLockEnabled &&
+          away >= const Duration(seconds: 3) &&
+          !_isLocked &&
+          !_authenticating) {
+        setState(() => _isLocked = true);
+        unawaited(_unlockWithBiometrics());
+      }
+      _pausedAt = null;
     }
   }
 
@@ -57,6 +97,28 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
     final prefs = ref.watch(preferencesProvider);
+    final currentUser = ref.watch(currentUserProvider);
+
+    // Lock once on cold app launch when biometric lock is enabled on mobile
+    if (!kIsWeb &&
+        !_initialLockTriggered &&
+        currentUser != null &&
+        prefs.biometricLockEnabled) {
+      _initialLockTriggered = true;
+      _isLocked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isLocked) {
+          unawaited(_unlockWithBiometrics());
+        }
+      });
+    }
+
+    // Reset lock state if user signs out or disables biometric lock
+    if ((currentUser == null || !prefs.biometricLockEnabled) && _isLocked) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _isLocked = false);
+      });
+    }
 
     // Silently refresh all financial views whenever background auto-sync finishes or reconnects
     ref.listen<SyncSummaryState>(syncControllerProvider, (prev, next) {
@@ -119,9 +181,74 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
-      builder: (context, child) => MizanAmbientBackground(
-        child: child ?? const SizedBox.shrink(),
-      ),
+      builder: (context, child) {
+        final isAr = prefs.localeCode == 'ar';
+        return MizanAmbientBackground(
+          child: Stack(
+            children: [
+              child ?? const SizedBox.shrink(),
+              if (_isLocked)
+                Positioned.fill(
+                  child: Material(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    child: SafeArea(
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(28),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const MizanLogoBadge(size: 72),
+                              const SizedBox(height: 20),
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary.withValues(alpha: 0.14),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.fingerprint_rounded,
+                                  size: 38,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                isAr ? 'ميزان مقفول' : 'Mizan is Locked',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineSmall
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                isAr
+                                    ? 'استخدم البصمة أو رمز قفل الهاتف للوصول إلى حساباتك المالية.'
+                                    : 'Use your fingerprint, face, or device PIN to access your finances.',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                              const SizedBox(height: 24),
+                              FilledButton.icon(
+                                onPressed: _authenticating ? null : _unlockWithBiometrics,
+                                icon: const Icon(Icons.lock_open_rounded),
+                                label: Text(
+                                  isAr ? 'فتح التطبيق' : 'Unlock Mizan',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
       routerConfig: router,
     );
   }
