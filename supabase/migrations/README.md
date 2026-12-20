@@ -1,6 +1,6 @@
 # Mizan Supabase Migrations
 
-All 15 migrations below have been applied directly to the connected Mizan Supabase project (`wfnpqxywslryoyxpniwa`, PostgreSQL 17.12):
+All 16 migrations below have been applied directly to the connected Mizan Supabase project (`wfnpqxywslryoyxpniwa`, PostgreSQL 17.12):
 
 | Version | Name | Summary |
 |---|---|---|
@@ -19,6 +19,7 @@ All 15 migrations below have been applied directly to the connected Mizan Supaba
 | `202612190950...` | `0013_mizan_project_income_expense_mode` | Added `tracking_mode` (`expense_only` \| `income_and_expense`) on `projects`, enabled income tagging on dual-mode projects in `post_income` & `edit_journal_entry`, and added `total_income`, `income_count`, and `net_profit` to `get_projects_summary` & `get_project_cost_report` |
 | `202612191008...` | `0014_mizan_project_icons` | Added customizable `icon` column to `projects` and exposed `icon` + `color_hex` in `get_projects_summary` & `get_project_cost_report` |
 | `20261220113500` | `0015_mizan_debt_reminders` | Created RLS-protected `debt_reminders` table (`planned_amount`, `remind_at`, `note`, `is_completed`) with composite ownership FK to `debts(id, user_id)` for scheduled installment reminders |
+| `20261220130000` | `0016_mizan_spending_by_project_rpc` | Added `get_spending_by_project` RPC grouping posted expenses by `project_id` with unassigned expenses grouped as `مصاريف أخرى` / `Other Expenses` |
 
 To pull the full declarative DDL snapshot with Supabase CLI on any workstation:
 ```bash

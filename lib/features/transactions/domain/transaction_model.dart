@@ -173,6 +173,7 @@ class TransactionFilter {
     this.entryType,
     this.categoryId,
     this.projectId,
+    this.withoutProjectOnly = false,
     this.minAmount,
     this.maxAmount,
     this.searchQuery = '',
@@ -188,6 +189,7 @@ class TransactionFilter {
   final JournalEntryType? entryType;
   final String? categoryId;
   final String? projectId;
+  final bool withoutProjectOnly;
   final String? minAmount;
   final String? maxAmount;
   final String searchQuery;
@@ -219,6 +221,7 @@ class TransactionFilter {
     JournalEntryType? entryType,
     String? categoryId,
     String? projectId,
+    bool? withoutProjectOnly,
     String? minAmount,
     String? maxAmount,
     String? searchQuery,
@@ -241,7 +244,10 @@ class TransactionFilter {
       accountId: clearAccount ? null : (accountId ?? this.accountId),
       entryType: clearType ? null : (entryType ?? this.entryType),
       categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
-      projectId: clearProject ? null : (projectId ?? this.projectId),
+      projectId: (clearProject || (withoutProjectOnly == true)) ? null : (projectId ?? this.projectId),
+      withoutProjectOnly: clearProject
+          ? false
+          : (projectId != null ? false : (withoutProjectOnly ?? this.withoutProjectOnly)),
       minAmount: clearAmounts ? null : (minAmount ?? this.minAmount),
       maxAmount: clearAmounts ? null : (maxAmount ?? this.maxAmount),
       searchQuery: searchQuery ?? this.searchQuery,

@@ -20,6 +20,21 @@ import 'transaction_detail_sheet.dart';
 
 enum _TransactionsPeriodMode { monthly, yearly, all }
 
+const String kUnassignedProjectFilterValue = '__unassigned_project__';
+
+class PendingTransactionFilterNotifier extends Notifier<TransactionFilter?> {
+  @override
+  TransactionFilter? build() => null;
+
+  void setFilter(TransactionFilter? filter) => state = filter;
+}
+
+/// One-shot filter handoff used when jumping to Transactions from Home charts (e.g. "Other Expenses").
+final pendingTransactionFilterProvider =
+    NotifierProvider<PendingTransactionFilterNotifier, TransactionFilter?>(
+  PendingTransactionFilterNotifier.new,
+);
+
 class TransactionsScreen extends ConsumerStatefulWidget {
   const TransactionsScreen({super.key});
 
@@ -52,8 +67,37 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final now = DateTime.now();
     _periodYear = now.year;
     _periodMonth = now.month;
-    _filter = TransactionFilter(year: now.year, month: now.month);
+    final pending = ref.read(pendingTransactionFilterProvider);
+    if (pending != null) {
+      _applyIncomingFilter(pending, notifyState: false);
+      Future.microtask(() => ref.read(pendingTransactionFilterProvider.notifier).setFilter(null));
+    } else {
+      _filter = TransactionFilter(year: now.year, month: now.month);
+    }
     _load(reset: true);
+  }
+
+  void _applyIncomingFilter(TransactionFilter incoming, {bool notifyState = true}) {
+    final _TransactionsPeriodMode nextMode;
+    if (incoming.year == null && incoming.month == null && incoming.startDate == null) {
+      nextMode = _TransactionsPeriodMode.all;
+    } else if (incoming.month == null) {
+      nextMode = _TransactionsPeriodMode.yearly;
+    } else {
+      nextMode = _TransactionsPeriodMode.monthly;
+    }
+    void apply() {
+      _periodMode = nextMode;
+      if (incoming.year != null) _periodYear = incoming.year!;
+      if (incoming.month != null) _periodMonth = incoming.month!;
+      _filter = incoming;
+    }
+    if (notifyState) {
+      setState(apply);
+      _load(reset: true);
+    } else {
+      apply();
+    }
   }
 
   void _setPeriodMode(_TransactionsPeriodMode mode) {
@@ -478,9 +522,17 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       }
     });
 
-    final selectedProjectId = projects.any((p) => p.id == _filter.projectId)
-        ? _filter.projectId
-        : null;
+    // Apply incoming filter handoff (e.g., tapping "مصاريف أخرى" on the Home Spending by Project chart)
+    ref.listen<TransactionFilter?>(pendingTransactionFilterProvider, (prev, next) {
+      if (next != null) {
+        _applyIncomingFilter(next);
+        Future.microtask(() => ref.read(pendingTransactionFilterProvider.notifier).setFilter(null));
+      }
+    });
+
+    final selectedProjectDropdownValue = _filter.withoutProjectOnly
+        ? kUnassignedProjectFilterValue
+        : (projects.any((p) => p.id == _filter.projectId) ? _filter.projectId : null);
     final selectedCategoryId = categories.any((c) => c.id == _filter.categoryId)
         ? _filter.categoryId
         : null;
@@ -503,8 +555,11 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                 ? '${_filter.year}'
                                 : (l10n.isArabic ? 'كل الفترات' : 'All Periods')));
                     final parts = <String>[periodText];
-                    if (selectedProjectId != null) {
-                      final proj = projects.firstWhere((p) => p.id == selectedProjectId);
+                    if (_filter.withoutProjectOnly) {
+                      parts.add(l10n.isArabic ? 'بدون مشروع (مصاريف أخرى)' : 'Without Project');
+                    } else if (selectedProjectDropdownValue != null) {
+                      final proj =
+                          projects.firstWhere((p) => p.id == selectedProjectDropdownValue);
                       parts.add(proj.name);
                     }
                     if (selectedCategoryId != null) {
@@ -666,8 +721,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String?>(
-                    key: ValueKey('quick_proj_${selectedProjectId ?? 'all'}_${projects.length}'),
-                    initialValue: selectedProjectId,
+                    key: ValueKey('quick_proj_${selectedProjectDropdownValue ?? 'all'}_${projects.length}'),
+                    initialValue: selectedProjectDropdownValue,
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: l10n.t('projects'),
@@ -683,6 +738,26 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           l10n.t('all_projects'),
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      DropdownMenuItem<String?>(
+                        value: kUnassignedProjectFilterValue,
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.folder_off_outlined,
+                              size: 15,
+                              color: Color(0xFF64748B),
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                l10n.isArabic ? 'بدون مشروع (مصاريف أخرى)' : 'No Project (Other)',
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       ...projects.map(
@@ -710,7 +785,13 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                     ],
                     onChanged: (v) {
                       setState(() {
-                        _filter = _filter.copyWith(projectId: v, clearProject: v == null);
+                        if (v == null) {
+                          _filter = _filter.copyWith(clearProject: true, clearType: true);
+                        } else if (v == kUnassignedProjectFilterValue) {
+                          _filter = _filter.copyWith(withoutProjectOnly: true);
+                        } else {
+                          _filter = _filter.copyWith(projectId: v, clearType: true);
+                        }
                       });
                       _load(reset: true);
                     },

@@ -10,10 +10,12 @@ import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/mizan_brand.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../projects/domain/project_icons.dart';
 import '../../settings/presentation/preferences_controller.dart';
 import '../../transactions/data/transactions_repository.dart';
 import '../../transactions/domain/transaction_model.dart';
 import '../../transactions/presentation/transaction_detail_sheet.dart';
+import '../../transactions/presentation/transactions_screen.dart';
 import '../data/dashboard_repository.dart';
 
 final _recentTransactionsProvider = FutureProvider<List<TransactionRecord>>((ref) async {
@@ -36,7 +38,7 @@ class DashboardScreen extends ConsumerWidget {
     final prefs = ref.watch(preferencesProvider);
     final summaryAsync = ref.watch(homeDashboardSummaryProvider);
     final accountsAsync = ref.watch(activeAccountsProvider);
-    final spendingAsync = ref.watch(homeSpendingByCategoryProvider);
+    final spendingAsync = ref.watch(homeSpendingByProjectProvider);
     final seriesAsync = ref.watch(homeMonthlyCashflowSeriesProvider);
     final recentAsync = ref.watch(_recentTransactionsProvider);
     final theme = Theme.of(context);
@@ -370,10 +372,23 @@ class DashboardScreen extends ConsumerWidget {
               offsetY: 12,
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final spendingCard = _SpendingChartCard(
-                    title: l10n.t('spending_by_category'),
+                  final spendingCard = _SpendingByProjectChartCard(
+                    title: l10n.isArabic ? 'الإنفاق حسب المشاريع' : 'Spending by Project',
                     asyncSlices: spendingAsync,
                     isArabic: l10n.isArabic,
+                    onSliceTap: (slice) {
+                      if (slice.isUnassigned) {
+                        ref.read(pendingTransactionFilterProvider.notifier).setFilter(
+                              const TransactionFilter(
+                                entryType: JournalEntryType.expense,
+                                withoutProjectOnly: true,
+                              ),
+                            );
+                        context.go('/transactions');
+                      } else {
+                        context.push('/projects/${slice.projectId}');
+                      }
+                    },
                   );
                   final cashflowCard = _CashflowBarChartCard(
                     title: '${l10n.t('income_vs_expenses')} ($currentYear)',
@@ -555,16 +570,18 @@ class _KpiCard extends StatelessWidget {
   }
 }
 
-class _SpendingChartCard extends StatelessWidget {
-  const _SpendingChartCard({
+class _SpendingByProjectChartCard extends StatelessWidget {
+  const _SpendingByProjectChartCard({
     required this.title,
     required this.asyncSlices,
     required this.isArabic,
+    required this.onSliceTap,
   });
 
   final String title;
-  final AsyncValue<List<CategorySpendingSlice>> asyncSlices;
+  final AsyncValue<List<ProjectSpendingSlice>> asyncSlices;
   final bool isArabic;
+  final void Function(ProjectSpendingSlice slice) onSliceTap;
 
   /// High-contrast qualitative palette so adjacent donut slices are always immediately distinguishable.
   static const List<Color> _distinctPalette = [
@@ -606,14 +623,15 @@ class _SpendingChartCard extends StatelessWidget {
                 );
               }
 
-              final displayed = slices.take(8).toList();
+              final displayed = slices.take(10).toList();
               final values = displayed
                   .map((s) => double.tryParse(s.totalAmount.toDbString()) ?? 0.0)
                   .toList();
               final totalVal = values.fold<double>(0.0, (a, b) => a + b);
 
-              // Guarantee every slice gets a visually distinct, high-contrast color
-              Color sliceColorAt(int i) => _distinctPalette[i % _distinctPalette.length];
+              Color sliceColorAt(int i) => displayed[i].isUnassigned
+                  ? const Color(0xFF64748B)
+                  : _distinctPalette[i % _distinctPalette.length];
 
               return Column(
                 children: [
@@ -623,6 +641,16 @@ class _SpendingChartCard extends StatelessWidget {
                       PieChartData(
                         centerSpaceRadius: 46,
                         sectionsSpace: 2.5,
+                        pieTouchData: PieTouchData(
+                          touchCallback: (event, response) {
+                            if (event is FlTapUpEvent && response?.touchedSection != null) {
+                              final idx = response!.touchedSection!.touchedSectionIndex;
+                              if (idx >= 0 && idx < displayed.length) {
+                                onSliceTap(displayed[idx]);
+                              }
+                            }
+                          },
+                        ),
                         sections: [
                           for (int i = 0; i < displayed.length; i++)
                             PieChartSectionData(
@@ -645,50 +673,84 @@ class _SpendingChartCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   for (int i = 0; i < displayed.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 11,
-                            height: 11,
-                            decoration: BoxDecoration(
-                              color: sliceColorAt(i),
-                              borderRadius: BorderRadius.circular(3.5),
-                            ),
-                          ),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Text(
-                              displayed[i].localizedName(isArabic),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          if (totalVal > 0) ...[
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => onSliceTap(displayed[i]),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                        child: Row(
+                          children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              width: 24,
+                              height: 24,
                               decoration: BoxDecoration(
                                 color: sliceColorAt(i).withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(7),
                               ),
-                              child: Text(
-                                '${((values[i] / totalVal) * 100).toStringAsFixed(1)}%',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: sliceColorAt(i),
-                                ),
+                              child: Icon(
+                                displayed[i].isUnassigned
+                                    ? Icons.folder_off_outlined
+                                    : projectIconData(displayed[i].icon),
+                                size: 14,
+                                color: sliceColorAt(i),
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    displayed[i].localizedName(isArabic),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                  if (displayed[i].isUnassigned)
+                                    Text(
+                                      isArabic
+                                          ? 'اضغط لعرض المعاملات غير المضافة لمشاريع (${displayed[i].transactionCount})'
+                                          : 'Tap to assign ${displayed[i].transactionCount} unassigned expense(s)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                        color: theme.colorScheme.primary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (totalVal > 0) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: sliceColorAt(i).withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  '${((values[i] / totalVal) * 100).toStringAsFixed(1)}%',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: sliceColorAt(i),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            AmountText(
+                              money: displayed[i].totalAmount,
+                              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ],
-                          AmountText(
-                            money: displayed[i].totalAmount,
-                            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                 ],

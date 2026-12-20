@@ -6,6 +6,7 @@ import '../../accounts/domain/account_model.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../categories/data/categories_repository.dart';
 import '../../debts/data/debts_repository.dart';
+import '../../projects/data/projects_repository.dart';
 import '../../settings/presentation/preferences_controller.dart';
 import '../../sync/data/local_database.dart';
 import '../../sync/data/offline_cache_helper.dart';
@@ -149,6 +150,42 @@ class CategorySpendingSlice {
   }
 }
 
+class ProjectSpendingSlice {
+  const ProjectSpendingSlice({
+    required this.projectName,
+    required this.projectNameAr,
+    required this.colorHex,
+    required this.icon,
+    required this.totalAmount,
+    required this.transactionCount,
+    this.projectId,
+  });
+
+  final String? projectId;
+  final String projectName;
+  final String projectNameAr;
+  final String colorHex;
+  final String icon;
+  final Money totalAmount;
+  final int transactionCount;
+
+  bool get isUnassigned => projectId == null;
+
+  String localizedName(bool isArabic) => isArabic ? projectNameAr : projectName;
+
+  factory ProjectSpendingSlice.fromMap(Map<String, dynamic> map, String currency) {
+    return ProjectSpendingSlice(
+      projectId: map['project_id'] as String?,
+      projectName: (map['project_name'] as String?) ?? 'Other Expenses',
+      projectNameAr: (map['project_name_ar'] as String?) ?? 'مصاريف أخرى',
+      colorHex: (map['color_hex'] as String?) ?? '#64748B',
+      icon: (map['icon'] as String?) ?? 'category',
+      totalAmount: Money.fromDynamic(map['total_amount'], currencyCode: currency),
+      transactionCount: (map['transaction_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class MonthlyCashflowPoint {
   const MonthlyCashflowPoint({
     required this.monthNum,
@@ -275,6 +312,51 @@ class DashboardRepository {
     );
   }
 
+  Future<List<ProjectSpendingSlice>> fetchSpendingByProject({
+    required String currencyCode,
+    required DashboardPeriod period,
+  }) async {
+    final uid = _client.auth.currentUser?.id;
+    final base = await OfflineCacheHelper.fetchWithCache<List<ProjectSpendingSlice>>(
+      localDb: _localDb,
+      cacheKey: 'dash_proj_spending_${uid ?? 'anon'}_${currencyCode}_${_periodKey(period)}',
+      isOnline: _isOnline,
+      fetchRemote: () async {
+        final res = await _client.rpc('get_spending_by_project', params: {
+          'p_currency': currencyCode,
+          'p_period_start': period.startUtc.toIso8601String(),
+          'p_period_end': period.endUtc.toIso8601String(),
+        });
+        return (res as List).cast<Map<String, dynamic>>();
+      },
+      parse: (raw) => (raw as List)
+          .cast<Map<String, dynamic>>()
+          .map((m) => ProjectSpendingSlice.fromMap(m, currencyCode))
+          .toList(),
+      emptyFallback: () => const [],
+    );
+
+    if (uid == null) return base;
+    final pending = await _localDb.getOperations(
+      uid,
+      statuses: OfflineOverlay.activePendingStatuses,
+    );
+    if (pending.isEmpty) return base;
+
+    final rawProjs = await _localDb.readCache('projects_$uid');
+    final projs = rawProjs is List
+        ? rawProjs.cast<Map<String, dynamic>>().map(ProjectSummary.fromMap).toList()
+        : const <ProjectSummary>[];
+
+    return OfflineOverlay.applyToSpendingByProject(
+      baseSlices: base,
+      currencyCode: currencyCode,
+      period: period,
+      pendingOps: pending,
+      projects: projs,
+    );
+  }
+
   Future<List<MonthlyCashflowPoint>> fetchMonthlySeries({
     required int year,
     required String currencyCode,
@@ -388,6 +470,16 @@ final homeSpendingByCategoryProvider = FutureProvider<List<CategorySpendingSlice
   return ref
       .watch(dashboardRepositoryProvider)
       .fetchSpendingByCategory(currencyCode: currency, period: DashboardPeriod.allTime);
+});
+
+/// All-time spending grouped by Project for the Home dashboard (unassigned expenses -> "مصاريف أخرى").
+final homeSpendingByProjectProvider = FutureProvider<List<ProjectSpendingSlice>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return [];
+  final currency = ref.watch(preferencesProvider).defaultCurrency;
+  return ref
+      .watch(dashboardRepositoryProvider)
+      .fetchSpendingByProject(currencyCode: currency, period: DashboardPeriod.allTime);
 });
 
 /// Current-year monthly cashflow series for the Home dashboard bar chart.

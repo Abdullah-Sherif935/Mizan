@@ -59,7 +59,9 @@ class TransactionsRepository {
     if (filter.categoryId != null) {
       q = q.eq('category_id', filter.categoryId!);
     }
-    if (filter.projectId != null) {
+    if (filter.withoutProjectOnly) {
+      q = q.isFilter('project_id', null);
+    } else if (filter.projectId != null) {
       q = q.eq('project_id', filter.projectId!);
     }
     if (filter.minAmount != null && filter.minAmount!.trim().isNotEmpty) {

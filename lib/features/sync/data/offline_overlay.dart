@@ -641,6 +641,84 @@ class OfflineOverlay {
     return out;
   }
 
+  /// Applies pending offline expenses onto Spending by Project slices.
+  static List<ProjectSpendingSlice> applyToSpendingByProject({
+    required List<ProjectSpendingSlice> baseSlices,
+    required String currencyCode,
+    required DashboardPeriod period,
+    required List<SyncOperation> pendingOps,
+    required List<ProjectSummary> projects,
+  }) {
+    if (pendingOps.isEmpty) return baseSlices;
+    final projMap = {for (final p in projects) p.id: p};
+    final byProj = <String, ProjectSpendingSlice>{
+      for (final s in baseSlices) (s.projectId ?? '__unassigned__'): s,
+    };
+
+    var changed = false;
+    void adjust(String? projectId, Money delta, int countDelta) {
+      final key = projectId ?? '__unassigned__';
+      final existing = byProj[key];
+      if (existing != null) {
+        final nextAmt = existing.totalAmount + delta;
+        final nextCnt = (existing.transactionCount + countDelta).clamp(0, 1 << 30);
+        if (!nextAmt.isPositive) {
+          byProj.remove(key);
+        } else {
+          byProj[key] = ProjectSpendingSlice(
+            projectId: existing.projectId,
+            projectName: existing.projectName,
+            projectNameAr: existing.projectNameAr,
+            colorHex: existing.colorHex,
+            icon: existing.icon,
+            totalAmount: nextAmt,
+            transactionCount: nextCnt,
+          );
+        }
+      } else if (delta.isPositive) {
+        final proj = projectId != null ? projMap[projectId] : null;
+        byProj[key] = ProjectSpendingSlice(
+          projectId: projectId,
+          projectName: proj?.name ?? 'Other Expenses',
+          projectNameAr: proj?.name ?? 'مصاريف أخرى',
+          colorHex: proj?.colorHex ?? '#64748B',
+          icon: proj?.icon ?? 'category',
+          totalAmount: delta,
+          transactionCount: countDelta.clamp(1, 1 << 30),
+        );
+      }
+      changed = true;
+    }
+
+    for (final op in pendingOps) {
+      final p = op.payload;
+      final date = _parseDate(p, 'p_entry_date', op.createdAt);
+      if (op.type == SyncOpType.postExpense) {
+        if (date.isBefore(period.startUtc) || !date.isBefore(period.endUtc)) continue;
+        adjust(_str(p, 'p_project_id'), _money(p, 'p_amount', currencyCode), 1);
+      } else if (op.type == SyncOpType.editJournalEntry ||
+          op.type == SyncOpType.reverseJournalEntry) {
+        final origDate = _parseDate(p, '_orig_entry_date', op.createdAt);
+        if (_str(p, '_orig_entry_type') == 'expense' &&
+            !origDate.isBefore(period.startUtc) &&
+            origDate.isBefore(period.endUtc)) {
+          adjust(_str(p, '_orig_project_id'), _neg(_money(p, '_orig_amount', currencyCode)), -1);
+        }
+        if (op.type == SyncOpType.editJournalEntry &&
+            _str(p, 'p_entry_type') == 'expense' &&
+            !date.isBefore(period.startUtc) &&
+            date.isBefore(period.endUtc)) {
+          adjust(_str(p, 'p_project_id'), _money(p, 'p_amount', currencyCode), 1);
+        }
+      }
+    }
+
+    if (!changed) return baseSlices;
+    final out = byProj.values.toList()
+      ..sort((a, b) => b.totalAmount.compareTo(a.totalAmount));
+    return out;
+  }
+
   /// Converts queued offline transactions into [TransactionRecord]s (`isPendingLocal: true`).
   static List<TransactionRecord> pendingAsTransactions({
     required List<SyncOperation> pendingOps,
@@ -774,6 +852,7 @@ class OfflineOverlay {
       }
       if (filter.entryType != null && t.entryType != filter.entryType) return false;
       if (filter.categoryId != null && t.categoryId != filter.categoryId) return false;
+      if (filter.withoutProjectOnly && t.projectId != null) return false;
       if (filter.projectId != null && t.projectId != filter.projectId) return false;
       if (minVal != null || maxVal != null) {
         final v = double.tryParse(t.amount.toDbString()) ?? 0;
