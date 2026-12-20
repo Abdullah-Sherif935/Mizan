@@ -6,6 +6,7 @@ import '../../domain/financial_engine/money.dart';
 import '../../features/accounts/data/accounts_repository.dart';
 import '../../features/accounts/domain/account_model.dart';
 import '../../features/budgets/data/budgets_repository.dart';
+import '../../features/circles/data/circles_repository.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
 import '../../features/debts/data/debts_repository.dart';
 import '../../features/projects/data/projects_repository.dart';
@@ -37,6 +38,7 @@ void invalidateFinancialProviders(WidgetRef ref) {
   ref.invalidate(homeMonthlyCashflowSeriesProvider);
   ref.invalidate(debtsListProvider);
   ref.invalidate(allDebtRemindersProvider);
+  ref.invalidate(circlesListProvider);
   ref.invalidate(projectsListProvider);
   ref.invalidate(activeProjectsProvider);
   ref.invalidate(budgetProgressProvider);

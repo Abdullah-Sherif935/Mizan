@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_colors.dart';
 import '../../features/accounts/presentation/account_form_sheet.dart';
+import '../../features/circles/presentation/circle_form_sheet.dart';
 import '../../features/debts/presentation/debt_form_sheet.dart';
 import '../../features/debts/presentation/receive_loan_sheet.dart';
 import '../../features/projects/presentation/projects_screen.dart';
@@ -130,9 +131,20 @@ class _MizanShellScaffoldState extends ConsumerState<MizanShellScaffold>
     );
   }
 
+  void _openCircleSheet() {
+    _closeDial();
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const CircleFormSheet(),
+    );
+  }
+
   List<_RadialActionItem> _radialActionsForTab(AppLocalizations l10n, int index) {
     if (index == 3) {
-      // Debts tab -> 2 circular actions: Add Debt & Multi-Account Receive Loan
+      // Debts tab -> 3 circular actions: Add Debt, Multi-Account Loan, & New Savings Circle (Gam'eya)
       return [
         _RadialActionItem(
           label: l10n.t('add_debt'),
@@ -143,8 +155,14 @@ class _MizanShellScaffoldState extends ConsumerState<MizanShellScaffold>
         _RadialActionItem(
           label: l10n.t('receive_loan'),
           icon: Icons.call_split_rounded,
-          color: AppColors.primary,
+          color: AppColors.transfer,
           onTap: _openReceiveLoanSheet,
+        ),
+        _RadialActionItem(
+          label: l10n.t('create_circle'),
+          icon: Icons.groups_rounded,
+          color: AppColors.primary,
+          onTap: _openCircleSheet,
         ),
       ];
     }
@@ -311,8 +329,12 @@ class _MizanShellScaffoldState extends ConsumerState<MizanShellScaffold>
     final orderedRadial = l10n.isArabic ? radialItems.reversed.toList() : radialItems;
     final anglesDeg = orderedRadial.length == 4
         ? const [154.0, 112.0, 68.0, 26.0]
-        : const [125.0, 55.0];
-    final arcRadius = orderedRadial.length == 4 ? 114.0 : 94.0;
+        : (orderedRadial.length == 3
+            ? const [144.0, 90.0, 36.0]
+            : const [125.0, 55.0]);
+    final arcRadius = orderedRadial.length >= 4
+        ? 114.0
+        : (orderedRadial.length == 3 ? 106.0 : 94.0);
 
     return Stack(
       children: [

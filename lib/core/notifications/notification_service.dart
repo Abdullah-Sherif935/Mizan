@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 import '../../features/budgets/data/budgets_repository.dart';
+import '../../features/circles/data/circles_repository.dart';
 import '../../features/debts/data/debts_repository.dart';
 import '../../features/projects/data/projects_repository.dart';
 import '../../features/recurring/data/recurring_repository.dart';
@@ -39,6 +40,7 @@ class NotificationService {
   static const _chDebtId = 'mizan_debt_reminders';
   static const _chRecurringId = 'mizan_recurring_reminders';
   static const _chBudgetId = 'mizan_budget_alerts';
+  static const _chCircleId = 'mizan_circle_reminders';
   static const _chPushId = 'mizan_push_channel';
 
   static const int _dailyReminderId = 1001;
@@ -47,6 +49,7 @@ class NotificationService {
   static const int _recurringBaseId = 3000;
   static const int _budgetBaseId = 4000;
   static const int _projectBudgetBaseId = 4500;
+  static const int _circleBaseId = 5000;
   static const int _testNotificationId = 9001;
 
   final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
@@ -140,6 +143,12 @@ class NotificationService {
         _chBudgetId,
         'Budget Limit Alerts',
         description: 'Alerts when spending approaches or exceeds a monthly budget.',
+        importance: Importance.high,
+      ),
+      AndroidNotificationChannel(
+        _chCircleId,
+        'Savings Circle Reminders',
+        description: 'Monthly payment and payout turn reminders for your savings circles (Gam’eya).',
         importance: Importance.high,
       ),
       AndroidNotificationChannel(
@@ -304,6 +313,7 @@ class NotificationService {
     List<DebtRecord> debts = const [],
     List<DebtReminderRecord> debtReminders = const [],
     List<RecurringRule> recurringRules = const [],
+    List<SavingsCircleSummary> circles = const [],
   }) async {
     await initialize();
     if (!isMobileNative) return;
@@ -493,52 +503,102 @@ class NotificationService {
           }
           idx++;
         }
+      }
 
-        // 2b. Custom Debt Installment Reminders (exact user-chosen date, time & planned amount)
-        final debtById = {for (final d in debts) d.id: d};
-        int instIdx = 0;
-        for (final rem in debtReminders) {
-          if (instIdx >= 60) break;
-          if (rem.isCompleted) continue;
-          final debt = debtById[rem.debtId];
-          if (debt != null &&
-              (debt.status == DebtStatus.settled || debt.status == DebtStatus.cancelled)) {
-            continue;
+      // 4. Savings Circles (Gam'eya) Monthly Payment Day & Payout Turn Reminders
+      if (prefs.debtRemindersEnabled || prefs.recurringRemindersEnabled) {
+        final now = tz.TZDateTime.now(tz.local);
+        int cSlot = 0;
+        for (final circle in circles) {
+          if (cSlot >= 25) break;
+          if (circle.status != SavingsCircleStatus.active) continue;
+
+          final nextDue = circle.nextDueDate;
+          final nextMonth = circle.nextUnpaidMonth;
+          if (nextDue != null) {
+            final onDay = tz.TZDateTime(tz.local, nextDue.year, nextDue.month, nextDue.day, 9, 0);
+            if (circle.reminderDaysBefore > 0) {
+              final beforeDay = onDay.subtract(Duration(days: circle.reminderDaysBefore));
+              if (beforeDay.isAfter(now)) {
+                await _local.zonedSchedule(
+                  id: _circleBaseId + (cSlot * 4),
+                  title: isAr
+                      ? 'تذكير قسط جمعية: ${circle.name}'
+                      : 'Savings Circle Payment Soon: ${circle.name}',
+                  body: isAr
+                      ? 'متبقي ${circle.reminderDaysBefore} يوم على سداد قسط شهر $nextMonth (${circle.monthlyAmount.format()})'
+                      : '${circle.reminderDaysBefore} day(s) left for Month $nextMonth installment (${circle.monthlyAmount.format()})',
+                  scheduledDate: beforeDay,
+                  notificationDetails: const NotificationDetails(
+                    android: AndroidNotificationDetails(
+                      _chCircleId,
+                      'Savings Circle Reminders',
+                      importance: Importance.high,
+                      priority: Priority.high,
+                      icon: '@mipmap/ic_launcher',
+                    ),
+                    iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+                  ),
+                  androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+                );
+              }
+            }
+            if (onDay.isAfter(now)) {
+              await _local.zonedSchedule(
+                id: _circleBaseId + (cSlot * 4) + 1,
+                title: isAr
+                    ? 'موعد قسط الجمعية اليوم: ${circle.name}'
+                    : 'Circle Installment Due Today: ${circle.name}',
+                body: isAr
+                    ? 'قسط شهر $nextMonth: ${circle.monthlyAmount.format()} (يوم ${circle.paymentDay} من الشهر)'
+                    : 'Month $nextMonth installment: ${circle.monthlyAmount.format()} (Day ${circle.paymentDay})',
+                scheduledDate: onDay,
+                notificationDetails: const NotificationDetails(
+                  android: AndroidNotificationDetails(
+                    _chCircleId,
+                    'Savings Circle Reminders',
+                    importance: Importance.high,
+                    priority: Priority.high,
+                    icon: '@mipmap/ic_launcher',
+                  ),
+                  iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+                ),
+                androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              );
+            }
           }
-          final localTime = rem.remindAt.toLocal();
-          final scheduled = tz.TZDateTime(
-            tz.local,
-            localTime.year,
-            localTime.month,
-            localTime.day,
-            localTime.hour,
-            localTime.minute,
-          );
-          if (!scheduled.isAfter(now)) continue;
 
-          final person = debt?.counterpartyName ?? (isAr ? 'دين' : 'Debt');
-          final noteSuffix =
-              (rem.note != null && rem.note!.trim().isNotEmpty) ? ' (${rem.note!.trim()})' : '';
-          await _local.zonedSchedule(
-            id: _debtInstallmentBaseId + instIdx,
-            title: isAr ? 'موعد سداد دين: $person' : 'Debt Repayment Reminder: $person',
-            body: isAr
-                ? 'المبلغ المحدد: ${rem.plannedAmount.format()}$noteSuffix'
-                : 'Planned amount: ${rem.plannedAmount.format()}$noteSuffix',
-            scheduledDate: scheduled,
-            notificationDetails: const NotificationDetails(
-              android: AndroidNotificationDetails(
-                _chDebtId,
-                'Debt Due Reminders',
-                importance: Importance.high,
-                priority: Priority.high,
-                icon: '@mipmap/ic_launcher',
-              ),
-              iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-            ),
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          );
-          instIdx++;
+          // Schedule reminder for the next upcoming unreceived payout turn
+          final pendingPayouts = circle.pendingPayouts;
+          if (pendingPayouts.isNotEmpty) {
+            final nextPayout = pendingPayouts.first;
+            final pDate = circle.dueDateForMonth(nextPayout.monthNumber);
+            final pSched = tz.TZDateTime(tz.local, pDate.year, pDate.month, pDate.day, 10, 0);
+            if (pSched.isAfter(now)) {
+              await _local.zonedSchedule(
+                id: _circleBaseId + (cSlot * 4) + 2,
+                title: isAr
+                    ? 'موعد قبض دور الجمعية: ${circle.name}'
+                    : 'Circle Payout Turn: ${circle.name}',
+                body: isAr
+                    ? 'دور شهر ${nextPayout.monthNumber}: ${nextPayout.expectedAmount.format()}'
+                    : 'Month ${nextPayout.monthNumber} payout: ${nextPayout.expectedAmount.format()}',
+                scheduledDate: pSched,
+                notificationDetails: const NotificationDetails(
+                  android: AndroidNotificationDetails(
+                    _chCircleId,
+                    'Savings Circle Reminders',
+                    importance: Importance.high,
+                    priority: Priority.high,
+                    icon: '@mipmap/ic_launcher',
+                  ),
+                  iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+                ),
+                androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              );
+            }
+          }
+          cSlot++;
         }
       }
     } catch (_) {}
@@ -685,11 +745,13 @@ Future<void> refreshUserNotifications(WidgetRef ref) async {
   final debtReminders =
       ref.read(allDebtRemindersProvider).asData?.value ?? const <DebtReminderRecord>[];
   final recurring = ref.read(recurringRulesProvider).asData?.value ?? const <RecurringRule>[];
+  final circles = ref.read(circlesListProvider).asData?.value ?? const <SavingsCircleSummary>[];
 
   await svc.rescheduleAll(
     prefs: prefs,
     debts: debts,
     debtReminders: debtReminders,
     recurringRules: recurring,
+    circles: circles,
   );
 }

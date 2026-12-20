@@ -188,6 +188,10 @@ class SyncEngine {
         return 'record_debt_payment';
       case SyncOpType.recordSplitDebtPayment:
         return 'record_split_debt_payment';
+      case SyncOpType.payCircleContribution:
+        return 'pay_circle_contribution';
+      case SyncOpType.receiveCirclePayout:
+        return 'receive_circle_payout';
     }
   }
 
@@ -203,6 +207,9 @@ class SyncEngine {
         lower.contains('already been reversed') ||
         lower.contains('cannot record payment') ||
         lower.contains('cannot add amount') ||
+        lower.contains('already received') ||
+        lower.contains('circle not found') ||
+        lower.contains('payout turn') ||
         lower.contains('double-entry violation') ||
         code == '23503' || // FK violation
         code == '23514'; // Check constraint violation

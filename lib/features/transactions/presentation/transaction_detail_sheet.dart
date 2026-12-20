@@ -120,7 +120,17 @@ class _TransactionDetailSheetState extends ConsumerState<TransactionDetailSheet>
             const SizedBox(height: 8),
             Row(
               children: [
-                Chip(label: Text(txn.entryType.dbValue.toUpperCase())),
+                Chip(
+                  label: Text(
+                    switch (txn.entryType) {
+                      JournalEntryType.circleContribution =>
+                        l10n.isArabic ? 'قسط جمعية' : 'CIRCLE INSTALLMENT',
+                      JournalEntryType.circlePayout =>
+                        l10n.isArabic ? 'قبض جمعية' : 'CIRCLE PAYOUT',
+                      _ => txn.entryType.dbValue.toUpperCase(),
+                    },
+                  ),
+                ),
                 if (txn.projectName != null) ...[
                   const SizedBox(width: 8),
                   Chip(

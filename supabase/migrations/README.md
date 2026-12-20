@@ -1,6 +1,6 @@
 # Mizan Supabase Migrations
 
-All 16 migrations below have been applied directly to the connected Mizan Supabase project (`wfnpqxywslryoyxpniwa`, PostgreSQL 17.12):
+All 17 migrations below have been applied directly to the connected Mizan Supabase project (`wfnpqxywslryoyxpniwa`, PostgreSQL 17.12):
 
 | Version | Name | Summary |
 |---|---|---|
@@ -20,6 +20,7 @@ All 16 migrations below have been applied directly to the connected Mizan Supaba
 | `202612191008...` | `0014_mizan_project_icons` | Added customizable `icon` column to `projects` and exposed `icon` + `color_hex` in `get_projects_summary` & `get_project_cost_report` |
 | `20261220113500` | `0015_mizan_debt_reminders` | Created RLS-protected `debt_reminders` table (`planned_amount`, `remind_at`, `note`, `is_completed`) with composite ownership FK to `debts(id, user_id)` for scheduled installment reminders |
 | `20261220130000` | `0016_mizan_spending_by_project_rpc` | Added `get_spending_by_project` RPC grouping posted expenses by `project_id` with unassigned expenses grouped as `مصاريف أخرى` / `Other Expenses` |
+| `20261220153000` | `0017_mizan_savings_circles` | Created RLS-protected `savings_circles`, `savings_circle_payouts`, and `savings_circle_contributions` tables with dedicated clearing ledger accounts, `journal_entries.circle_id`, atomic double-entry RPCs (`create_savings_circle`, `update_savings_circle`, `pay_circle_contribution`, `receive_circle_payout`, `get_savings_circles_summary`), Dashboard net-position integration (`circle_owed_to_me` / `circle_i_owe`), and reversal reconciliation |
 
 To pull the full declarative DDL snapshot with Supabase CLI on any workstation:
 ```bash

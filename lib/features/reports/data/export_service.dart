@@ -319,6 +319,8 @@ class ExportService {
           JournalEntryType.debtBorrowed => 'Loan Received',
           JournalEntryType.debtRepayment => 'Debt Repayment',
           JournalEntryType.debtCollection => 'Debt Collection',
+          JournalEntryType.circleContribution => 'Circle Installment',
+          JournalEntryType.circlePayout => 'Circle Payout',
           JournalEntryType.reversal => 'Reversal',
         };
       }
@@ -332,6 +334,8 @@ class ExportService {
         JournalEntryType.debtBorrowed => 'قرض مُستلَم',
         JournalEntryType.debtRepayment => 'سداد دين',
         JournalEntryType.debtCollection => 'تحصيل دين',
+        JournalEntryType.circleContribution => 'قسط جمعية',
+        JournalEntryType.circlePayout => 'قبض جمعية',
         JournalEntryType.reversal => 'عكس قيد',
       };
     }

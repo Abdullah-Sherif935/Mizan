@@ -5,6 +5,7 @@ import '../../../domain/financial_engine/money.dart';
 import '../../accounts/domain/account_model.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../categories/data/categories_repository.dart';
+import '../../circles/data/circles_repository.dart';
 import '../../debts/data/debts_repository.dart';
 import '../../projects/data/projects_repository.dart';
 import '../../settings/presentation/preferences_controller.dart';
@@ -257,6 +258,13 @@ class DashboardRepository {
     final baseDebts = rawDebts is List
         ? rawDebts.cast<Map<String, dynamic>>().map(DebtRecord.fromMap).toList()
         : const <DebtRecord>[];
+    final rawCircles = await _localDb.readCache('circles_$uid');
+    final baseCircles = rawCircles is List
+        ? rawCircles
+            .whereType<Map>()
+            .map((m) => SavingsCircleSummary.fromMap(Map<String, dynamic>.from(m)))
+            .toList()
+        : const <SavingsCircleSummary>[];
 
     return OfflineOverlay.applyToDashboardSummary(
       base: base,
@@ -264,6 +272,7 @@ class DashboardRepository {
       pendingOps: pending,
       baseAccounts: baseAccounts,
       baseDebts: baseDebts,
+      baseCircles: baseCircles,
     );
   }
 

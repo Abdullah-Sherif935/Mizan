@@ -943,6 +943,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                             }
 
                             final t = _items[index];
+                            final isCircleContrib =
+                                t.entryType == JournalEntryType.circleContribution;
+                            final isCirclePayout = t.entryType == JournalEntryType.circlePayout;
                             final isIncome = t.entryType == JournalEntryType.income ||
                                 t.entryType == JournalEntryType.debtCollection ||
                                 t.entryType == JournalEntryType.debtBorrowed;
@@ -950,18 +953,26 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                             final isNeutral = t.entryType == JournalEntryType.openingBalance ||
                                 t.entryType == JournalEntryType.adjustment ||
                                 t.entryType == JournalEntryType.reversal;
-                            final color = isNeutral
-                                ? AppColors.primary
-                                : (isTransfer
-                                    ? AppColors.transfer
-                                    : (isIncome ? AppColors.income : AppColors.expense));
-                            final icon = isNeutral
-                                ? Icons.tune_rounded
-                                : (isTransfer
-                                    ? Icons.swap_horiz_rounded
-                                    : (isIncome
-                                        ? Icons.south_west_rounded
-                                        : Icons.north_east_rounded));
+                            final color = isCircleContrib
+                                ? const Color(0xFF0F766E)
+                                : isCirclePayout
+                                    ? const Color(0xFF0284C7)
+                                    : isNeutral
+                                        ? AppColors.primary
+                                        : (isTransfer
+                                            ? AppColors.transfer
+                                            : (isIncome ? AppColors.income : AppColors.expense));
+                            final icon = isCircleContrib
+                                ? Icons.groups_rounded
+                                : isCirclePayout
+                                    ? Icons.savings_rounded
+                                    : isNeutral
+                                        ? Icons.tune_rounded
+                                        : (isTransfer
+                                            ? Icons.swap_horiz_rounded
+                                            : (isIncome
+                                                ? Icons.south_west_rounded
+                                                : Icons.north_east_rounded));
 
                             final hasProject = t.projectId != null &&
                                 t.projectName != null &&

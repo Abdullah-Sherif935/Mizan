@@ -33,6 +33,8 @@ enum JournalEntryType {
   debtBorrowed('debt_borrowed'),
   debtRepayment('debt_repayment'),
   debtCollection('debt_collection'),
+  circleContribution('circle_contribution'),
+  circlePayout('circle_payout'),
   reversal('reversal');
 
   const JournalEntryType(this.dbValue);

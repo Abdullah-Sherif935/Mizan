@@ -2,6 +2,7 @@ import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../accounts/domain/account_model.dart';
 import '../../categories/data/categories_repository.dart';
+import '../../circles/data/circles_repository.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../debts/data/debts_repository.dart';
 import '../../projects/data/projects_repository.dart';
@@ -196,6 +197,20 @@ class OfflineOverlay {
               addDelta(accId, dir == DebtDirection.iOwe ? _neg(amt) : amt);
             }
           }
+        case SyncOpType.payCircleContribution:
+          final accId = _str(p, 'p_account_id');
+          final cur = currencies[accId];
+          if (accId != null && cur != null) {
+            addDelta(accId, _neg(_money(p, 'p_amount', cur)));
+          }
+        case SyncOpType.receiveCirclePayout:
+          for (final alloc in _allocations(p)) {
+            final accId = _str(alloc, 'account_id');
+            final cur = currencies[accId];
+            if (accId != null && cur != null) {
+              addDelta(accId, Money.fromDynamic(alloc['amount'], currencyCode: cur));
+            }
+          }
       }
     }
 
@@ -362,6 +377,126 @@ class OfflineOverlay {
     return list;
   }
 
+  /// Applies pending offline Savings Circle (Gam'eya) payments and payouts onto cached circles.
+  static List<SavingsCircleSummary> applyToCircles(
+    List<SavingsCircleSummary> baseCircles,
+    List<SyncOperation> pendingOps, {
+    List<FinancialAccount> accounts = const [],
+  }) {
+    if (pendingOps.isEmpty || baseCircles.isEmpty) return baseCircles;
+    final hasCircleOps = pendingOps.any((o) =>
+        o.type == SyncOpType.payCircleContribution ||
+        o.type == SyncOpType.receiveCirclePayout);
+    if (!hasCircleOps) return baseCircles;
+
+    final accMap = {for (final a in accounts) a.id: a.name};
+    final list = List<SavingsCircleSummary>.from(baseCircles);
+
+    for (final op in pendingOps) {
+      final p = op.payload;
+      if (op.type == SyncOpType.payCircleContribution) {
+        final circleId = _str(p, 'p_circle_id');
+        final idx = list.indexWhere((c) => c.id == circleId);
+        if (idx < 0) continue;
+        final c = list[idx];
+        final amt = _money(p, 'p_amount', c.currencyCode);
+        final accId = _str(p, 'p_account_id') ?? '';
+        final monthNum = (p['p_month_number'] as num?)?.toInt() ?? c.nextUnpaidMonth;
+        final entryDate = _parseDate(p, 'p_entry_date', op.createdAt);
+        final newPaid = c.totalPaid + amt;
+        final newNet = newPaid - c.totalReceived;
+        final newContribs = [
+          CircleContributionRecord(
+            id: 'offline_${op.id}',
+            monthNumber: monthNum,
+            accountId: accId,
+            accountName: accMap[accId],
+            amount: amt,
+            paidAt: entryDate,
+            notes: _str(p, 'p_notes'),
+          ),
+          ...c.contributions,
+        ];
+        final allPayoutsDone = c.payouts.isEmpty || c.payouts.every((pt) => pt.isReceived);
+        final isCompleted = (c.paidCount + 1) >= c.totalMonths && allPayoutsDone && newNet.isZero;
+        list[idx] = SavingsCircleSummary(
+          id: c.id,
+          name: c.name,
+          organizerName: c.organizerName,
+          currencyCode: c.currencyCode,
+          monthlyAmount: c.monthlyAmount,
+          totalMonths: c.totalMonths,
+          startDate: c.startDate,
+          paymentDay: c.paymentDay,
+          reminderDaysBefore: c.reminderDaysBefore,
+          status: isCompleted ? SavingsCircleStatus.completed : c.status,
+          colorHex: c.colorHex,
+          notes: c.notes,
+          ledgerAccountId: c.ledgerAccountId,
+          totalPaid: newPaid,
+          paidCount: c.paidCount + 1,
+          totalReceived: c.totalReceived,
+          totalExpectedPayout: c.totalExpectedPayout,
+          netPosition: newNet,
+          payouts: c.payouts,
+          contributions: newContribs,
+          createdAt: c.createdAt,
+        );
+      } else if (op.type == SyncOpType.receiveCirclePayout) {
+        final circleId = _str(p, 'p_circle_id');
+        final payoutId = _str(p, 'p_payout_id');
+        final idx = list.indexWhere((c) => c.id == circleId);
+        if (idx < 0) continue;
+        final c = list[idx];
+        var received = Money.zero(currencyCode: c.currencyCode);
+        for (final alloc in _allocations(p)) {
+          received = received + Money.fromDynamic(alloc['amount'], currencyCode: c.currencyCode);
+        }
+        final entryDate = _parseDate(p, 'p_entry_date', op.createdAt);
+        final newRec = c.totalReceived + received;
+        final newNet = c.totalPaid - newRec;
+        final updatedPayouts = c.payouts.map((pt) {
+          if (pt.id != payoutId) return pt;
+          return CirclePayoutTurn(
+            id: pt.id,
+            monthNumber: pt.monthNumber,
+            expectedAmount: pt.expectedAmount,
+            receivedAmount: received,
+            isReceived: true,
+            receivedAt: entryDate,
+            notes: _str(p, 'p_notes') ?? pt.notes,
+          );
+        }).toList();
+        final allPayoutsDone = updatedPayouts.every((pt) => pt.isReceived);
+        final isCompleted = c.paidCount >= c.totalMonths && allPayoutsDone && newNet.isZero;
+        list[idx] = SavingsCircleSummary(
+          id: c.id,
+          name: c.name,
+          organizerName: c.organizerName,
+          currencyCode: c.currencyCode,
+          monthlyAmount: c.monthlyAmount,
+          totalMonths: c.totalMonths,
+          startDate: c.startDate,
+          paymentDay: c.paymentDay,
+          reminderDaysBefore: c.reminderDaysBefore,
+          status: isCompleted ? SavingsCircleStatus.completed : c.status,
+          colorHex: c.colorHex,
+          notes: c.notes,
+          ledgerAccountId: c.ledgerAccountId,
+          totalPaid: c.totalPaid,
+          paidCount: c.paidCount,
+          totalReceived: newRec,
+          totalExpectedPayout: c.totalExpectedPayout,
+          netPosition: newNet,
+          payouts: updatedPayouts,
+          contributions: c.contributions,
+          createdAt: c.createdAt,
+        );
+      }
+    }
+    return list;
+  }
+
   /// Applies pending offline operations to the Dashboard summary (Net Worth, Assets, Liabilities,
   /// Period Income, Period Expenses, and Net Cash Flow).
   static DashboardSummary applyToDashboardSummary({
@@ -370,12 +505,14 @@ class OfflineOverlay {
     required List<SyncOperation> pendingOps,
     required List<FinancialAccount> baseAccounts,
     required List<DebtRecord> baseDebts,
+    List<SavingsCircleSummary> baseCircles = const [],
   }) {
     if (pendingOps.isEmpty) return base;
     final cur = base.currencyCode;
 
     final updatedAccounts = applyToAccounts(baseAccounts, pendingOps, baseDebts: baseDebts);
     final updatedDebts = applyToDebts(baseDebts, pendingOps);
+    final updatedCircles = applyToCircles(baseCircles, pendingOps, accounts: baseAccounts);
 
     Money accountAssets = base.accountAssets;
     Money accountLiabilities = base.accountLiabilities;
@@ -394,13 +531,17 @@ class OfflineOverlay {
 
     Money owedToMe = base.moneyOwedToMe;
     Money iOwe = base.moneyIOwe;
-    if (updatedDebts.isNotEmpty ||
+    final hasDebtOrCircleChanges = updatedDebts.isNotEmpty ||
+        updatedCircles.isNotEmpty ||
         pendingOps.any((o) =>
             o.type == SyncOpType.createDebt ||
             o.type == SyncOpType.createMultiAccountLoan ||
             o.type == SyncOpType.addToDebt ||
             o.type == SyncOpType.recordDebtPayment ||
-            o.type == SyncOpType.recordSplitDebtPayment)) {
+            o.type == SyncOpType.recordSplitDebtPayment ||
+            o.type == SyncOpType.payCircleContribution ||
+            o.type == SyncOpType.receiveCirclePayout);
+    if (hasDebtOrCircleChanges) {
       owedToMe = Money.zero(currencyCode: cur);
       iOwe = Money.zero(currencyCode: cur);
       for (final d in updatedDebts) {
@@ -410,6 +551,14 @@ class OfflineOverlay {
           owedToMe = owedToMe + d.remainingAmount;
         } else {
           iOwe = iOwe + d.remainingAmount;
+        }
+      }
+      for (final c in updatedCircles) {
+        if (c.currencyCode != cur || c.status == SavingsCircleStatus.cancelled) continue;
+        if (c.netPosition.isPositive) {
+          owedToMe = owedToMe + c.netPosition;
+        } else if (c.netPosition.isNegative) {
+          iOwe = iOwe + c.netPosition.abs();
         }
       }
     }
@@ -760,13 +909,25 @@ class OfflineOverlay {
           entryType = JournalEntryType.fromDb(rawType);
           accountId = _str(p, 'p_account_id');
           counterpartyId = _str(p, 'p_counterparty_account_id');
+        case SyncOpType.payCircleContribution:
+          entryType = JournalEntryType.circleContribution;
+          accountId = _str(p, 'p_account_id');
+        case SyncOpType.receiveCirclePayout:
+          entryType = JournalEntryType.circlePayout;
+          final allocs = _allocations(p);
+          if (allocs.isNotEmpty) {
+            accountId = _str(allocs.first, 'account_id');
+          }
         default:
           continue;
       }
 
       final acc = accountId != null ? accMap[accountId] : null;
       final counterAcc = counterpartyId != null ? accMap[counterpartyId] : null;
-      final cur = acc?.currencyCode ?? _str(p, '_orig_currency_code') ?? fallbackCurrency;
+      final cur = acc?.currencyCode ??
+          _str(p, '_currency_code') ??
+          _str(p, '_orig_currency_code') ??
+          fallbackCurrency;
       final catId = _str(p, 'p_category_id');
       final cat = catId != null ? catMap[catId] : null;
       final projId = _str(p, 'p_project_id');
@@ -777,6 +938,23 @@ class OfflineOverlay {
         fee = Money.zero(currencyCode: cur);
       }
 
+      final Money txAmount;
+      final String txDesc;
+      if (op.type == SyncOpType.payCircleContribution) {
+        txAmount = _money(p, 'p_amount', cur);
+        final cName = _str(p, '_circle_name') ?? 'الجمعية';
+        final mNum = (p['p_month_number'] as num?)?.toInt() ?? 1;
+        txDesc = '$cName — قسط شهر $mNum';
+      } else if (op.type == SyncOpType.receiveCirclePayout) {
+        txAmount = _money(p, '_total_amount', cur);
+        final cName = _str(p, '_circle_name') ?? 'الجمعية';
+        final mNum = (p['p_month_number'] as num?)?.toInt() ?? 1;
+        txDesc = '$cName — قبض دور شهر $mNum';
+      } else {
+        txAmount = _money(p, 'p_amount', cur);
+        txDesc = _str(p, 'p_description') ?? _str(p, 'p_reason') ?? '';
+      }
+
       records.add(
         TransactionRecord(
           id: 'pending_${op.id}',
@@ -785,9 +963,9 @@ class OfflineOverlay {
           status: JournalEntryStatus.posted,
           entryDate: _parseDate(p, 'p_entry_date', op.createdAt),
           currencyCode: cur,
-          amount: _money(p, 'p_amount', cur),
+          amount: txAmount,
           feeAmount: fee,
-          description: _str(p, 'p_description') ?? _str(p, 'p_reason') ?? '',
+          description: txDesc,
           notes: _str(p, 'p_notes'),
           accountId: accountId,
           accountName: acc?.name,
