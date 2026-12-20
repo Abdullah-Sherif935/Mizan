@@ -9,6 +9,7 @@ import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../accounts/domain/account_model.dart';
+import '../../transactions/data/transactions_repository.dart';
 import '../data/circles_repository.dart';
 import 'circle_form_sheet.dart';
 
@@ -104,6 +105,49 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
       if (c.id == widget.circle.id) return c;
     }
     return widget.circle;
+  }
+
+  Future<void> _reverseCircleEntry({
+    required String entryId,
+    required String title,
+    required String message,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showMizanConfirmDialog(
+      context,
+      title: title,
+      message: message,
+      confirmLabel: l10n.t('delete'),
+      isDestructive: true,
+    );
+    if (!confirmed) return;
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await ref.read(transactionsRepositoryProvider).reverseEntry(
+            entryId: entryId,
+            reason: 'Cancelled from savings circle history',
+          );
+      invalidateFinancialProviders(ref);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              l10n.isArabic
+                  ? 'تم إلغاء القيد وتحديث رصيد الحساب والجمعية بنجاح'
+                  : 'Entry reversed and balances updated',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   Future<void> _submitPayment(SavingsCircleSummary circle) async {
@@ -890,10 +934,34 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
                               ? '${l10n.isArabic ? "تم القبض في" : "Received"} ${DateFormat.yMMMd(l10n.locale.languageCode).format(p.receivedAt!.toLocal())}'
                               : '${l10n.isArabic ? "الموعد المتوقع:" : "Expected:"} ${DateFormat.yMMMd(l10n.locale.languageCode).format(circle.dueDateForMonth(p.monthNumber))}',
                         ),
-                        trailing: AmountText(
-                          money: p.isReceived ? p.receivedAmount : p.expectedAmount,
-                          color: p.isReceived ? AppColors.income : AppColors.warning,
-                          style: theme.textTheme.titleSmall,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AmountText(
+                              money: p.isReceived ? p.receivedAmount : p.expectedAmount,
+                              color: p.isReceived ? AppColors.income : AppColors.warning,
+                              style: theme.textTheme.titleSmall,
+                            ),
+                            if (p.isReceived && p.journalEntryId != null)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: l10n.t('delete'),
+                                onPressed: _submitting
+                                    ? null
+                                    : () => _reverseCircleEntry(
+                                          entryId: p.journalEntryId!,
+                                          title: l10n.isArabic ? 'إلغاء قبض الدور' : 'Cancel Payout',
+                                          message: l10n.isArabic
+                                              ? 'هل تريد إلغاء قبض دور شهر ${p.monthNumber}؟ سيتم خصم المبلغ من الحساب وإعادة الدور كغير مقبوض.'
+                                              : 'Cancel Month ${p.monthNumber} payout? The amount will be reversed from your account.',
+                                        ),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 19,
+                                  color: AppColors.expense,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     )),
@@ -928,11 +996,38 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
                           [
                             if (c.accountName != null) c.accountName!,
                             DateFormat.yMMMd(l10n.locale.languageCode).format(c.paidAt.toLocal()),
+                            if (c.notes != null && c.notes!.trim().isNotEmpty) c.notes!.trim(),
                           ].join(' • '),
                         ),
-                        trailing: AmountText(
-                          money: c.amount,
-                          style: theme.textTheme.titleSmall,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AmountText(
+                              money: c.amount,
+                              style: theme.textTheme.titleSmall,
+                            ),
+                            if (c.journalEntryId != null)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: l10n.t('delete'),
+                                onPressed: _submitting
+                                    ? null
+                                    : () => _reverseCircleEntry(
+                                          entryId: c.journalEntryId!,
+                                          title: l10n.isArabic
+                                              ? 'إلغاء القسط المدفوع'
+                                              : 'Cancel Installment',
+                                          message: l10n.isArabic
+                                              ? 'هل تريد إلغاء قسط شهر ${c.monthNumber}؟ سيتم إرجاع المبلغ لحسابك وتحديث الجمعية.'
+                                              : 'Cancel Month ${c.monthNumber} installment? The amount will be refunded to your account.',
+                                        ),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 19,
+                                  color: AppColors.expense,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     )),

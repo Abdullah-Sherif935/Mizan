@@ -489,7 +489,10 @@ class _SavingsCirclesTab extends ConsumerWidget {
                         useRootNavigator: true,
                         isScrollControlled: true,
                         useSafeArea: true,
-                        builder: (_) => CircleDetailSheet(circle: c),
+                        builder: (_) => CircleDetailSheet(
+                          circle: c,
+                          initialMode: CircleSheetMode.history,
+                        ),
                       );
                     },
                     child: Container(

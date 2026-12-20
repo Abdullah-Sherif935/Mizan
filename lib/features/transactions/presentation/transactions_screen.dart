@@ -422,7 +422,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                     items: [
                       DropdownMenuItem<JournalEntryType?>(value: null, child: Text(l10n.t('all_types'))),
                       ...JournalEntryType.values.map(
-                        (t) => DropdownMenuItem(value: t, child: Text(t.dbValue)),
+                        (t) => DropdownMenuItem(
+                          value: t,
+                          child: Text(_localizedEntryType(l10n, t)),
+                        ),
                       ),
                     ],
                     onChanged: (v) => setSheetState(() {
@@ -1056,6 +1059,44 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                         ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
+                                      if (isCircleContrib || isCirclePayout) ...[
+                                        const SizedBox(height: 5),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: color.withValues(alpha: isDark ? 0.22 : 0.12),
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: color.withValues(alpha: 0.42),
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(icon, size: 13, color: color),
+                                              const SizedBox(width: 5),
+                                              Text(
+                                                isCircleContrib
+                                                    ? (l10n.isArabic
+                                                        ? 'قسط جمعية'
+                                                        : 'Circle Installment')
+                                                    : (l10n.isArabic
+                                                        ? 'قبض جمعية'
+                                                        : 'Circle Payout'),
+                                                style: theme.textTheme.labelSmall?.copyWith(
+                                                  color: color,
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                       if (hasProject && projectColor != null) ...[
                                         const SizedBox(height: 5),
                                         Container(
@@ -1177,6 +1218,39 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       ),
     );
   }
+}
+
+String _localizedEntryType(AppLocalizations l10n, JournalEntryType type) {
+  if (!l10n.isArabic) {
+    return switch (type) {
+      JournalEntryType.income => 'Income',
+      JournalEntryType.expense => 'Expense',
+      JournalEntryType.transfer => 'Transfer',
+      JournalEntryType.adjustment => 'Adjustment',
+      JournalEntryType.openingBalance => 'Opening Balance',
+      JournalEntryType.debtLent => 'Debt Lent',
+      JournalEntryType.debtBorrowed => 'Loan Received',
+      JournalEntryType.debtRepayment => 'Debt Repayment',
+      JournalEntryType.debtCollection => 'Debt Collection',
+      JournalEntryType.circleContribution => 'Circle Installment',
+      JournalEntryType.circlePayout => 'Circle Payout',
+      JournalEntryType.reversal => 'Reversal',
+    };
+  }
+  return switch (type) {
+    JournalEntryType.income => 'دخل',
+    JournalEntryType.expense => 'مصروف',
+    JournalEntryType.transfer => 'تحويل',
+    JournalEntryType.adjustment => 'تسوية رصيد',
+    JournalEntryType.openingBalance => 'رصيد افتتاحي',
+    JournalEntryType.debtLent => 'إقراض',
+    JournalEntryType.debtBorrowed => 'قرض مُستلَم',
+    JournalEntryType.debtRepayment => 'سداد دين',
+    JournalEntryType.debtCollection => 'تحصيل دين',
+    JournalEntryType.circleContribution => 'قسط جمعية',
+    JournalEntryType.circlePayout => 'قبض جمعية',
+    JournalEntryType.reversal => 'عكس قيد',
+  };
 }
 
 class _FilteredTotalCard extends StatelessWidget {
