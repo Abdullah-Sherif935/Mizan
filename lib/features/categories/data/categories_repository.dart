@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../sync/data/local_database.dart';
 import '../../sync/data/offline_cache_helper.dart';
 import '../../sync/data/sync_engine.dart';
+import '../../sync/domain/sync_operation.dart';
 
 enum CategoryType {
   income('income'),
@@ -62,10 +64,12 @@ class CategoryModel {
 }
 
 class CategoriesRepository {
-  CategoriesRepository(this._client, this._localDb, {this.isOnlineCheck});
+  CategoriesRepository(this._client, this._localDb, this._syncEngine, {this.isOnlineCheck});
   final SupabaseClient _client;
   final LocalDatabase _localDb;
+  final SyncEngine _syncEngine;
   final bool Function()? isOnlineCheck;
+  static const _uuid = Uuid();
 
   bool get _isOnline => isOnlineCheck?.call() ?? true;
 
@@ -102,7 +106,9 @@ class CategoriesRepository {
     String icon = 'category',
     String colorHex = '#0F766E',
   }) async {
-    final row = await _client.from('categories').insert({
+    final id = _uuid.v4();
+    final row = <String, dynamic>{
+      'id': id,
       'user_id': userId,
       'name': name.trim(),
       'name_ar': nameAr?.trim().isEmpty == true ? null : nameAr?.trim(),
@@ -110,7 +116,27 @@ class CategoriesRepository {
       'icon': icon,
       'color_hex': colorHex,
       'is_system': false,
-    }).select().single();
+      'is_archived': false,
+      'sort_order': 999,
+    };
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.tableInsert,
+      rpcParams: {'table': 'categories', 'values': row},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to create category');
+    }
+
+    for (final incArch in const [false, true]) {
+      await OfflineCacheHelper.mutateCachedList(
+        localDb: _localDb,
+        cacheKey: 'categories_${userId}_$incArch',
+        transform: (curList) => [...curList.where((r) => r['id'] != id), row],
+      );
+    }
     return CategoryModel.fromMap(row);
   }
 
@@ -121,12 +147,40 @@ class CategoriesRepository {
     String? colorHex,
     bool? isArchived,
   }) async {
-    await _client.from('categories').update({
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final values = <String, dynamic>{
       'name': name.trim(),
       'name_ar': nameAr?.trim().isEmpty == true ? null : nameAr?.trim(),
       'color_hex': ?colorHex,
       'is_archived': ?isArchived,
-    }).eq('id', id);
+    };
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableUpdate,
+      rpcParams: {'table': 'categories', 'id': id, 'values': values},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to update category');
+    }
+
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'categories_${uid}_true',
+      transform: (curList) => curList.map((r) => r['id'] == id ? {...r, ...values} : r).toList(),
+    );
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'categories_${uid}_false',
+      transform: (curList) {
+        if (isArchived == true) {
+          return curList.where((r) => r['id'] != id).toList();
+        }
+        return curList.map((r) => r['id'] == id ? {...r, ...values} : r).toList();
+      },
+    );
   }
 }
 
@@ -134,6 +188,7 @@ final categoriesRepositoryProvider = Provider<CategoriesRepository>((ref) {
   return CategoriesRepository(
     ref.watch(supabaseClientProvider),
     ref.watch(localDatabaseProvider),
+    ref.watch(syncEngineProvider),
     isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
   );
 });

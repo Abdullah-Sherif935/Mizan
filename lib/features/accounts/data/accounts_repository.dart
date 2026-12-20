@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../auth/data/auth_repository.dart';
@@ -8,14 +9,17 @@ import '../../sync/data/local_database.dart';
 import '../../sync/data/offline_cache_helper.dart';
 import '../../sync/data/offline_overlay.dart';
 import '../../sync/data/sync_engine.dart';
+import '../../sync/domain/sync_operation.dart';
 import '../domain/account_model.dart';
 
 class AccountsRepository {
-  AccountsRepository(this._client, this._localDb, {this.isOnlineCheck});
+  AccountsRepository(this._client, this._localDb, this._syncEngine, {this.isOnlineCheck});
 
   final SupabaseClient _client;
   final LocalDatabase _localDb;
+  final SyncEngine _syncEngine;
   final bool Function()? isOnlineCheck;
+  static const _uuid = Uuid();
 
   bool get _isOnline => isOnlineCheck?.call() ?? true;
 
@@ -111,20 +115,68 @@ class AccountsRepository {
     String? notes,
     bool includeInNetWorth = true,
   }) async {
-    final res = await _client.rpc('create_financial_account', params: {
-      'p_name': name.trim(),
-      'p_account_type': type.dbValue,
-      'p_currency_code': currencyCode.toUpperCase(),
-      'p_opening_balance': openingBalance.toDbString(),
-      'p_is_liability': isLiability ?? (type == FinancialAccountType.creditCard),
-      'p_credit_limit': creditLimit?.toDbString(),
-      'p_institution_name': institutionName?.trim().isEmpty == true ? null : institutionName?.trim(),
-      'p_icon': icon,
-      'p_color_hex': colorHex,
-      'p_notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
-      'p_include_in_net_worth': includeInNetWorth,
-    });
-    return res.toString();
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final accountId = _uuid.v4();
+    final cur = currencyCode.toUpperCase();
+    final liability = isLiability ?? (type == FinancialAccountType.creditCard);
+    final trimmedName = name.trim();
+    final trimmedInst = institutionName?.trim().isEmpty == true ? null : institutionName?.trim();
+    final trimmedNotes = notes?.trim().isEmpty == true ? null : notes?.trim();
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.createFinancialAccount,
+      rpcParams: {
+        'p_account_id': accountId,
+        'p_name': trimmedName,
+        'p_account_type': type.dbValue,
+        'p_currency_code': cur,
+        'p_opening_balance': openingBalance.toDbString(),
+        'p_is_liability': liability,
+        'p_credit_limit': creditLimit?.toDbString(),
+        'p_institution_name': trimmedInst,
+        'p_icon': icon,
+        'p_color_hex': colorHex,
+        'p_notes': trimmedNotes,
+        'p_include_in_net_worth': includeInNetWorth,
+      },
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to create account');
+    }
+
+    final localRow = <String, dynamic>{
+      'id': accountId,
+      'user_id': uid,
+      'ledger_account_id': 'pending_ledger_$accountId',
+      'name': trimmedName,
+      'account_type': type.dbValue,
+      'currency_code': cur,
+      'is_liability': liability,
+      'opening_balance': openingBalance.toDbString(),
+      'balance': openingBalance.toDbString(),
+      'amount_owed': openingBalance.isNegative ? openingBalance.abs().toDbString() : '0.0000',
+      'is_archived': false,
+      'include_in_net_worth': includeInNetWorth,
+      'icon': icon,
+      'color_hex': colorHex,
+      'sort_order': 999,
+      'credit_limit': creditLimit?.toDbString(),
+      'institution_name': trimmedInst,
+      'notes': trimmedNotes,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    };
+
+    for (final incArch in const [false, true]) {
+      await OfflineCacheHelper.mutateCachedList(
+        localDb: _localDb,
+        cacheKey: 'accounts_${uid}_$incArch',
+        transform: (curList) => [...curList.where((r) => r['id'] != accountId), localRow],
+      );
+    }
+    return accountId;
   }
 
   Future<void> updateAccount({
@@ -138,7 +190,9 @@ class AccountsRepository {
     String? notes,
     required bool includeInNetWorth,
   }) async {
-    await _client.from('accounts').update({
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final values = <String, dynamic>{
       'name': name.trim(),
       'account_type': type.dbValue,
       'credit_limit': creditLimit?.toDbString(),
@@ -147,14 +201,61 @@ class AccountsRepository {
       'color_hex': ?colorHex,
       'notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
       'include_in_net_worth': includeInNetWorth,
-    }).eq('id', accountId);
+    };
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableUpdate,
+      rpcParams: {'table': 'accounts', 'id': accountId, 'values': values},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to update account');
+    }
+
+    for (final incArch in const [false, true]) {
+      await OfflineCacheHelper.mutateCachedList(
+        localDb: _localDb,
+        cacheKey: 'accounts_${uid}_$incArch',
+        transform: (curList) => curList.map((r) {
+          if (r['id'] != accountId) return r;
+          return {...r, ...values};
+        }).toList(),
+      );
+    }
   }
 
   Future<void> setArchived({required String accountId, required bool archived}) async {
-    await _client
-        .from('accounts')
-        .update({'is_archived': archived})
-        .eq('id', accountId);
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableUpdate,
+      rpcParams: {
+        'table': 'accounts',
+        'id': accountId,
+        'values': {'is_archived': archived},
+      },
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to archive account');
+    }
+
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'accounts_${uid}_true',
+      transform: (curList) => curList.map((r) {
+        if (r['id'] != accountId) return r;
+        return {...r, 'is_archived': archived};
+      }).toList(),
+    );
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'accounts_${uid}_false',
+      transform: (curList) =>
+          archived ? curList.where((r) => r['id'] != accountId).toList() : curList,
+    );
   }
 }
 
@@ -162,6 +263,7 @@ final accountsRepositoryProvider = Provider<AccountsRepository>((ref) {
   return AccountsRepository(
     ref.watch(supabaseClientProvider),
     ref.watch(localDatabaseProvider),
+    ref.watch(syncEngineProvider),
     isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
   );
 });

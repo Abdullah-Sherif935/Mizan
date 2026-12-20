@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mizan/domain/financial_engine/ledger_models.dart';
 import 'package:mizan/domain/financial_engine/money.dart';
 import 'package:mizan/features/accounts/domain/account_model.dart';
+import 'package:mizan/features/circles/data/circles_repository.dart';
 import 'package:mizan/features/dashboard/data/dashboard_repository.dart';
 import 'package:mizan/features/debts/data/debts_repository.dart';
 import 'package:mizan/features/projects/data/projects_repository.dart';
@@ -478,6 +479,172 @@ void main() {
       expect((sentCalls[0]['params'] as Map).containsKey('p_idempotency_key'), isFalse);
       expect(sentCalls[1]['rpc'], 'reverse_journal_entry');
       expect((sentCalls[1]['params'] as Map).keys.toSet(), {'p_entry_id', 'p_reason'});
+    });
+
+    test('Universal offline CRUD (Account, Project, Category, Gam’eya, Budget, Goal) replays in FIFO order & strips p_idempotency_key on table ops', () async {
+      final sentCalls = <Map<String, dynamic>>[];
+      var online = false;
+
+      final engine = SyncEngine(
+        localDb: localDb,
+        isOnlineCheck: () => online,
+        executeRpc: (rpc, params) async {
+          sentCalls.add({'rpc': rpc, 'params': Map<String, dynamic>.from(params)});
+        },
+      );
+
+      // Queue offline: 1) Create Account, 2) Insert Category, 3) Create Gam'eya, 4) Update Project, 5) Delete Goal
+      await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.createFinancialAccount,
+        rpcParams: {
+          'p_account_id': 'acc-new-1',
+          'p_name': 'محفظة فودافون',
+          'p_account_type': 'wallet',
+          'p_currency_code': 'EGP',
+          'p_opening_balance': '1500.0000',
+        },
+      );
+      await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.tableInsert,
+        rpcParams: {
+          'table': 'categories',
+          'values': {'id': 'cat-new-1', 'user_id': 'user-1', 'name': 'قهوة', 'category_type': 'expense'},
+        },
+      );
+      await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.createSavingsCircle,
+        rpcParams: {
+          'p_circle_id': 'cir-new-1',
+          'p_name': 'جمعية المكتب',
+          'p_monthly_amount': '1000.0000',
+          'p_total_months': 5,
+          'p_start_date': '2026-01-01',
+        },
+      );
+      await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.tableUpdate,
+        rpcParams: {
+          'table': 'projects',
+          'id': 'proj-1',
+          'values': {'name': 'تشطيب الشقة المحدّث'},
+        },
+      );
+      await engine.enqueueAndTrySync(
+        userId: 'user-1',
+        type: SyncOpType.tableDelete,
+        rpcParams: {'table': 'savings_goals', 'id': 'goal-old-1'},
+      );
+
+      // Local cache mutation helper persists across reads cleanly
+      await OfflineCacheHelper.mutateCachedList(
+        localDb: localDb,
+        cacheKey: 'projects_user-1',
+        transform: (cur) => [
+          {'id': 'proj-1', 'name': 'تشطيب الشقة المحدّث'},
+        ],
+      );
+      final cached = await localDb.readCache('projects_user-1');
+      expect((cached as List).first['name'], 'تشطيب الشقة المحدّث');
+
+      // While offline, nothing hits network
+      expect(sentCalls, isEmpty);
+
+      // Reconnect -> all 5 sync in exact FIFO order
+      online = true;
+      final synced = await engine.syncPendingQueue('user-1');
+      expect(synced, 5);
+      expect(sentCalls.map((c) => c['rpc']).toList(), [
+        'create_financial_account',
+        '__table_insert',
+        'create_savings_circle',
+        '__table_update',
+        '__table_delete',
+      ]);
+      // create_financial_account preserves p_idempotency_key; table/circle ops strip it
+      expect((sentCalls[0]['params'] as Map).containsKey('p_idempotency_key'), isTrue);
+      expect((sentCalls[1]['params'] as Map).containsKey('p_idempotency_key'), isFalse);
+      expect((sentCalls[2]['params'] as Map).containsKey('p_idempotency_key'), isFalse);
+    });
+
+    test('Offline reversal of a paid Gam’eya installment restores circle netPosition and account balance immediately', () async {
+      final baseAccount = FinancialAccount(
+        id: 'acc-bank',
+        userId: 'user-1',
+        ledgerAccountId: 'led-bank',
+        name: 'حساب بنكي',
+        type: FinancialAccountType.bank,
+        currencyCode: 'EGP',
+        isLiability: false,
+        openingBalance: Money.parse('10000', currencyCode: 'EGP'),
+        balance: Money.parse('8000', currencyCode: 'EGP'),
+        amountOwed: Money.zero(currencyCode: 'EGP'),
+        isArchived: false,
+        includeInNetWorth: true,
+        icon: 'account_balance',
+        colorHex: '#0F766E',
+        sortOrder: 0,
+        createdAt: DateTime.utc(2026, 1, 1),
+      );
+      final baseCircle = SavingsCircleSummary(
+        id: 'c1',
+        name: 'جمعية اكرم',
+        currencyCode: 'EGP',
+        monthlyAmount: Money.parse('2000', currencyCode: 'EGP'),
+        totalMonths: 10,
+        startDate: DateTime(2026, 1, 1),
+        paymentDay: 2,
+        reminderDaysBefore: 1,
+        status: SavingsCircleStatus.active,
+        colorHex: '#DB2777',
+        totalPaid: Money.parse('2000', currencyCode: 'EGP'),
+        paidCount: 1,
+        totalReceived: Money.zero(currencyCode: 'EGP'),
+        totalExpectedPayout: Money.parse('20000', currencyCode: 'EGP'),
+        netPosition: Money.parse('2000', currencyCode: 'EGP'),
+        payouts: const [],
+        contributions: [
+          CircleContributionRecord(
+            id: 'cc-1',
+            monthNumber: 1,
+            accountId: 'acc-bank',
+            accountName: 'حساب بنكي',
+            amount: Money.parse('2000', currencyCode: 'EGP'),
+            paidAt: DateTime.utc(2026, 1, 2),
+            journalEntryId: 'je-circle-1',
+          ),
+        ],
+        createdAt: DateTime.utc(2026, 1, 1),
+      );
+
+      final revOp = SyncOperation(
+        id: 'op-rev-1',
+        userId: 'user-1',
+        idempotencyKey: 'k-rev-1',
+        type: SyncOpType.reverseJournalEntry,
+        payload: {
+          'p_entry_id': 'je-circle-1',
+          'p_reason': 'Cancelled offline',
+          '_orig_entry_type': 'circle_contribution',
+          '_orig_account_id': 'acc-bank',
+          '_orig_amount': '2000.0000',
+          '_orig_fee_amount': '0.0000',
+        },
+        status: SyncOpStatus.pending,
+        retryCount: 0,
+        createdAt: DateTime.utc(2026, 1, 3),
+        updatedAt: DateTime.utc(2026, 1, 3),
+      );
+
+      final updatedAccs = OfflineOverlay.applyToAccounts([baseAccount], [revOp]);
+      final updatedCircles = OfflineOverlay.applyToCircles([baseCircle], [revOp]);
+      expect(updatedAccs.first.balance.toDbString(), '10000.0000');
+      expect(updatedCircles.first.totalPaid.toDbString(), '0.0000');
+      expect(updatedCircles.first.netPosition.toDbString(), '0.0000');
+      expect(updatedCircles.first.remainingMonths, 10);
     });
   });
 }

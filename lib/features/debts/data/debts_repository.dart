@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
@@ -290,15 +291,33 @@ class DebtsRepository {
     );
   }
 
-  /// Updates or clears the overall due date on an existing debt record.
+  /// Updates or clears the overall due date on an existing debt record (offline-first).
   Future<void> updateDebtDueDate({
     required String debtId,
     DateTime? dueDate,
   }) async {
-    await _client
-        .from('debts')
-        .update({'due_date': dueDate?.toIso8601String().split('T').first})
-        .eq('id', debtId);
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final dueStr = dueDate?.toIso8601String().split('T').first;
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableUpdate,
+      rpcParams: {
+        'table': 'debts',
+        'id': debtId,
+        'values': {'due_date': dueStr},
+      },
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to update due date');
+    }
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _syncEngine.localDb,
+      cacheKey: 'debts_$uid',
+      transform: (curList) =>
+          curList.map((r) => r['id'] == debtId ? {...r, 'due_date': dueStr} : r).toList(),
+    );
   }
 
   /// Fetches scheduled repayment/collection installment reminders (all or for a specific debt).
@@ -334,7 +353,9 @@ class DebtsRepository {
     required DateTime remindAt,
     String? note,
   }) async {
-    await _client.from('debt_reminders').insert({
+    final id = const Uuid().v4();
+    final row = <String, dynamic>{
+      'id': id,
       'user_id': userId,
       'debt_id': debtId,
       'planned_amount': plannedAmount.toDbString(),
@@ -342,18 +363,93 @@ class DebtsRepository {
       'remind_at': remindAt.toUtc().toIso8601String(),
       'note': note?.trim().isEmpty == true ? null : note?.trim(),
       'is_completed': false,
-    });
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.tableInsert,
+      rpcParams: {'table': 'debt_reminders', 'values': row},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to create reminder');
+    }
+    for (final key in ['debt_reminders_all_$userId', 'debt_reminders_$debtId']) {
+      await OfflineCacheHelper.mutateCachedList(
+        localDb: _syncEngine.localDb,
+        cacheKey: key,
+        transform: (curList) => [...curList.where((r) => r['id'] != id), row],
+      );
+    }
   }
 
   Future<void> toggleDebtReminderCompleted(String reminderId, bool isCompleted) async {
-    await _client
-        .from('debt_reminders')
-        .update({'is_completed': isCompleted})
-        .eq('id', reminderId);
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableUpdate,
+      rpcParams: {
+        'table': 'debt_reminders',
+        'id': reminderId,
+        'values': {'is_completed': isCompleted},
+      },
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to update reminder');
+    }
+    String? debtId;
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _syncEngine.localDb,
+      cacheKey: 'debt_reminders_all_$uid',
+      transform: (curList) => curList.map((r) {
+        if (r['id'] != reminderId) return r;
+        debtId = r['debt_id'] as String?;
+        return {...r, 'is_completed': isCompleted};
+      }).toList(),
+    );
+    if (debtId != null) {
+      await OfflineCacheHelper.mutateCachedList(
+        localDb: _syncEngine.localDb,
+        cacheKey: 'debt_reminders_$debtId',
+        transform: (curList) => curList
+            .map((r) => r['id'] == reminderId ? {...r, 'is_completed': isCompleted} : r)
+            .toList(),
+      );
+    }
   }
 
   Future<void> deleteDebtReminder(String reminderId) async {
-    await _client.from('debt_reminders').delete().eq('id', reminderId);
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableDelete,
+      rpcParams: {'table': 'debt_reminders', 'id': reminderId},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to delete reminder');
+    }
+    String? debtId;
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _syncEngine.localDb,
+      cacheKey: 'debt_reminders_all_$uid',
+      transform: (curList) {
+        for (final r in curList) {
+          if (r['id'] == reminderId) debtId = r['debt_id'] as String?;
+        }
+        return curList.where((r) => r['id'] != reminderId).toList();
+      },
+    );
+    if (debtId != null) {
+      await OfflineCacheHelper.mutateCachedList(
+        localDb: _syncEngine.localDb,
+        cacheKey: 'debt_reminders_$debtId',
+        transform: (curList) => curList.where((r) => r['id'] != reminderId).toList(),
+      );
+    }
   }
 
   /// Atomic multi-account loan receipt (1 debt, 1 journal entry, N account debit legs + 1 Payables credit leg).

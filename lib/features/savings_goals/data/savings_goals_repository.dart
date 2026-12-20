@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../sync/data/local_database.dart';
 import '../../sync/data/offline_cache_helper.dart';
 import '../../sync/data/sync_engine.dart';
+import '../../sync/domain/sync_operation.dart';
 
 class SavingsGoal {
   const SavingsGoal({
@@ -62,10 +64,12 @@ class SavingsGoal {
 }
 
 class SavingsGoalsRepository {
-  SavingsGoalsRepository(this._client, this._localDb, {this.isOnlineCheck});
+  SavingsGoalsRepository(this._client, this._localDb, this._syncEngine, {this.isOnlineCheck});
   final SupabaseClient _client;
   final LocalDatabase _localDb;
+  final SyncEngine _syncEngine;
   final bool Function()? isOnlineCheck;
+  static const _uuid = Uuid();
 
   bool get _isOnline => isOnlineCheck?.call() ?? true;
 
@@ -101,8 +105,10 @@ class SavingsGoalsRepository {
     String colorHex = '#0284C7',
     String? notes,
   }) async {
+    final id = _uuid.v4();
     final completed = currentAmount >= targetAmount;
-    await _client.from('savings_goals').insert({
+    final row = <String, dynamic>{
+      'id': id,
       'user_id': userId,
       'name': name.trim(),
       'target_amount': targetAmount.toDbString(),
@@ -113,7 +119,23 @@ class SavingsGoalsRepository {
       'color_hex': colorHex,
       'status': completed ? 'completed' : 'active',
       'notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
-    });
+    };
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.tableInsert,
+      rpcParams: {'table': 'savings_goals', 'values': row},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to create savings goal');
+    }
+
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'goals_$userId',
+      transform: (curList) => [row, ...curList.where((r) => r['id'] != id)],
+    );
   }
 
   Future<void> updateProgress({
@@ -121,14 +143,46 @@ class SavingsGoalsRepository {
     required Money newCurrentAmount,
     required Money targetAmount,
   }) async {
-    await _client.from('savings_goals').update({
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final values = <String, dynamic>{
       'current_amount': newCurrentAmount.toDbString(),
       'status': newCurrentAmount >= targetAmount ? 'completed' : 'active',
-    }).eq('id', goalId);
+    };
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableUpdate,
+      rpcParams: {'table': 'savings_goals', 'id': goalId, 'values': values},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to update savings goal');
+    }
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'goals_$uid',
+      transform: (curList) =>
+          curList.map((r) => r['id'] == goalId ? {...r, ...values} : r).toList(),
+    );
   }
 
   Future<void> deleteGoal(String goalId) async {
-    await _client.from('savings_goals').delete().eq('id', goalId);
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableDelete,
+      rpcParams: {'table': 'savings_goals', 'id': goalId},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to delete savings goal');
+    }
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'goals_$uid',
+      transform: (curList) => curList.where((r) => r['id'] != goalId).toList(),
+    );
   }
 }
 
@@ -136,6 +190,7 @@ final savingsGoalsRepositoryProvider = Provider<SavingsGoalsRepository>((ref) {
   return SavingsGoalsRepository(
     ref.watch(supabaseClientProvider),
     ref.watch(localDatabaseProvider),
+    ref.watch(syncEngineProvider),
     isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
   );
 });

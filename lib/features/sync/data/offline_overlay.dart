@@ -123,6 +123,10 @@ class OfflineOverlay {
               if (origCounter != null && currencies[origCounter] == origCur) {
                 addDelta(origCounter, _neg(origAmt));
               }
+            } else if (origType == 'circle_contribution') {
+              addDelta(origAcc, origAmt);
+            } else if (origType == 'circle_payout') {
+              addDelta(origAcc, _neg(origAmt));
             }
           }
           // 2. For editJournalEntry, apply the replacement transaction's balance effect
@@ -211,6 +215,13 @@ class OfflineOverlay {
               addDelta(accId, Money.fromDynamic(alloc['amount'], currencyCode: cur));
             }
           }
+        case SyncOpType.createFinancialAccount:
+        case SyncOpType.createSavingsCircle:
+        case SyncOpType.updateSavingsCircle:
+        case SyncOpType.tableInsert:
+        case SyncOpType.tableUpdate:
+        case SyncOpType.tableDelete:
+          break;
       }
     }
 
@@ -386,7 +397,8 @@ class OfflineOverlay {
     if (pendingOps.isEmpty || baseCircles.isEmpty) return baseCircles;
     final hasCircleOps = pendingOps.any((o) =>
         o.type == SyncOpType.payCircleContribution ||
-        o.type == SyncOpType.receiveCirclePayout);
+        o.type == SyncOpType.receiveCirclePayout ||
+        o.type == SyncOpType.reverseJournalEntry);
     if (!hasCircleOps) return baseCircles;
 
     final accMap = {for (final a in accounts) a.id: a.name};
@@ -492,6 +504,93 @@ class OfflineOverlay {
           contributions: c.contributions,
           createdAt: c.createdAt,
         );
+      } else if (op.type == SyncOpType.reverseJournalEntry) {
+        final reversedId = _str(p, 'p_entry_id');
+        if (reversedId == null) continue;
+        for (int i = 0; i < list.length; i++) {
+          final c = list[i];
+          final matchedContrib = c.contributions.where((x) => x.journalEntryId == reversedId).toList();
+          if (matchedContrib.isNotEmpty) {
+            final removedAmt = matchedContrib.fold(
+              Money.zero(currencyCode: c.currencyCode),
+              (acc, x) => acc + x.amount,
+            );
+            final remainingContribs =
+                c.contributions.where((x) => x.journalEntryId != reversedId).toList();
+            final newPaid = c.totalPaid - removedAmt;
+            list[i] = SavingsCircleSummary(
+              id: c.id,
+              name: c.name,
+              organizerName: c.organizerName,
+              currencyCode: c.currencyCode,
+              monthlyAmount: c.monthlyAmount,
+              totalMonths: c.totalMonths,
+              startDate: c.startDate,
+              paymentDay: c.paymentDay,
+              reminderDaysBefore: c.reminderDaysBefore,
+              status: c.status == SavingsCircleStatus.completed
+                  ? SavingsCircleStatus.active
+                  : c.status,
+              colorHex: c.colorHex,
+              notes: c.notes,
+              ledgerAccountId: c.ledgerAccountId,
+              totalPaid: newPaid,
+              paidCount: remainingContribs.length,
+              totalReceived: c.totalReceived,
+              totalExpectedPayout: c.totalExpectedPayout,
+              netPosition: newPaid - c.totalReceived,
+              payouts: c.payouts,
+              contributions: remainingContribs,
+              createdAt: c.createdAt,
+            );
+            break;
+          }
+          final matchedPayout = c.payouts.where((x) => x.journalEntryId == reversedId).toList();
+          if (matchedPayout.isNotEmpty) {
+            final removedRec = matchedPayout.fold(
+              Money.zero(currencyCode: c.currencyCode),
+              (acc, x) => acc + x.receivedAmount,
+            );
+            final updatedPayouts = c.payouts.map((pt) {
+              if (pt.journalEntryId != reversedId) return pt;
+              return CirclePayoutTurn(
+                id: pt.id,
+                monthNumber: pt.monthNumber,
+                expectedAmount: pt.expectedAmount,
+                receivedAmount: Money.zero(currencyCode: c.currencyCode),
+                isReceived: false,
+                notes: pt.notes,
+              );
+            }).toList();
+            final newRec = c.totalReceived - removedRec;
+            list[i] = SavingsCircleSummary(
+              id: c.id,
+              name: c.name,
+              organizerName: c.organizerName,
+              currencyCode: c.currencyCode,
+              monthlyAmount: c.monthlyAmount,
+              totalMonths: c.totalMonths,
+              startDate: c.startDate,
+              paymentDay: c.paymentDay,
+              reminderDaysBefore: c.reminderDaysBefore,
+              status: c.status == SavingsCircleStatus.completed
+                  ? SavingsCircleStatus.active
+                  : c.status,
+              colorHex: c.colorHex,
+              notes: c.notes,
+              ledgerAccountId: c.ledgerAccountId,
+              totalPaid: c.totalPaid,
+              paidCount: c.paidCount,
+              totalReceived: newRec,
+              totalExpectedPayout: c.totalExpectedPayout,
+              netPosition: c.totalPaid - newRec,
+              payouts: updatedPayouts,
+              contributions: c.contributions,
+              createdAt: c.createdAt,
+            );
+            break;
+          }
+        }
       }
     }
     return list;

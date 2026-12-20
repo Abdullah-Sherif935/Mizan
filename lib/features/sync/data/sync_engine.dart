@@ -129,7 +129,12 @@ class SyncEngine {
       final rpcPayload = Map<String, dynamic>.from(op.payload)
         ..removeWhere((k, _) => k.startsWith('_'));
       if (op.type == SyncOpType.editJournalEntry ||
-          op.type == SyncOpType.reverseJournalEntry) {
+          op.type == SyncOpType.reverseJournalEntry ||
+          op.type == SyncOpType.createSavingsCircle ||
+          op.type == SyncOpType.updateSavingsCircle ||
+          op.type == SyncOpType.tableInsert ||
+          op.type == SyncOpType.tableUpdate ||
+          op.type == SyncOpType.tableDelete) {
         rpcPayload.remove('p_idempotency_key');
       }
       await executeRpc(rpcName, rpcPayload).timeout(const Duration(seconds: 8));
@@ -192,6 +197,18 @@ class SyncEngine {
         return 'pay_circle_contribution';
       case SyncOpType.receiveCirclePayout:
         return 'receive_circle_payout';
+      case SyncOpType.createFinancialAccount:
+        return 'create_financial_account';
+      case SyncOpType.createSavingsCircle:
+        return 'create_savings_circle';
+      case SyncOpType.updateSavingsCircle:
+        return 'update_savings_circle';
+      case SyncOpType.tableInsert:
+        return '__table_insert';
+      case SyncOpType.tableUpdate:
+        return '__table_update';
+      case SyncOpType.tableDelete:
+        return '__table_delete';
     }
   }
 
@@ -231,7 +248,22 @@ final syncEngineProvider = Provider<SyncEngine>((ref) {
     localDb: db,
     isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
     executeRpc: (rpcName, params) async {
-      await client.rpc(rpcName, params: params);
+      if (rpcName == '__table_insert') {
+        final table = params['table'] as String;
+        final values = Map<String, dynamic>.from(params['values'] as Map);
+        await client.from(table).upsert(values, onConflict: 'id');
+      } else if (rpcName == '__table_update') {
+        final table = params['table'] as String;
+        final id = params['id'] as String;
+        final values = Map<String, dynamic>.from(params['values'] as Map);
+        await client.from(table).update(values).eq('id', id);
+      } else if (rpcName == '__table_delete') {
+        final table = params['table'] as String;
+        final id = params['id'] as String;
+        await client.from(table).delete().eq('id', id);
+      } else {
+        await client.rpc(rpcName, params: params);
+      }
     },
   );
 });

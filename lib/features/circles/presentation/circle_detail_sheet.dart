@@ -5,11 +5,13 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../accounts/domain/account_model.dart';
 import '../../transactions/data/transactions_repository.dart';
+import '../../transactions/domain/transaction_model.dart';
 import '../data/circles_repository.dart';
 import 'circle_form_sheet.dart';
 
@@ -111,6 +113,7 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
     required String entryId,
     required String title,
     required String message,
+    TransactionRecord? original,
   }) async {
     final l10n = AppLocalizations.of(context);
     final confirmed = await showMizanConfirmDialog(
@@ -130,6 +133,7 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
       await ref.read(transactionsRepositoryProvider).reverseEntry(
             entryId: entryId,
             reason: 'Cancelled from savings circle history',
+            original: original,
           );
       invalidateFinancialProviders(ref);
       if (mounted) {
@@ -1020,6 +1024,19 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
                                           message: l10n.isArabic
                                               ? 'هل تريد إلغاء قسط شهر ${c.monthNumber}؟ سيتم إرجاع المبلغ لحسابك وتحديث الجمعية.'
                                               : 'Cancel Month ${c.monthNumber} installment? The amount will be refunded to your account.',
+                                          original: TransactionRecord(
+                                            id: c.journalEntryId!,
+                                            userId: '',
+                                            entryType: JournalEntryType.circleContribution,
+                                            status: JournalEntryStatus.posted,
+                                            entryDate: c.paidAt,
+                                            currencyCode: circle.currencyCode,
+                                            amount: c.amount,
+                                            feeAmount: Money.zero(currencyCode: circle.currencyCode),
+                                            description: '${circle.name} — قسط شهر ${c.monthNumber}',
+                                            accountId: c.accountId,
+                                            accountName: c.accountName,
+                                          ),
                                         ),
                                 icon: const Icon(
                                   Icons.delete_outline_rounded,

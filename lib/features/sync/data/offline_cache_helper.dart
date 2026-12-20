@@ -45,4 +45,19 @@ class OfflineCacheHelper {
       return emptyFallback();
     }
   }
+
+  /// Atomically transforms a cached JSON list stored under [cacheKey] in local SQLite/Web storage
+  /// so offline creates, edits, and deletes appear immediately across all tabs and app restarts.
+  static Future<void> mutateCachedList({
+    required LocalDatabase localDb,
+    required String cacheKey,
+    required List<Map<String, dynamic>> Function(List<Map<String, dynamic>> current) transform,
+  }) async {
+    final raw = await localDb.readCache(cacheKey);
+    final current = raw is List
+        ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : <Map<String, dynamic>>[];
+    final updated = transform(current);
+    await localDb.saveCache(cacheKey, updated);
+  }
 }

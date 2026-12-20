@@ -31,7 +31,13 @@ enum SyncOpType {
   recordDebtPayment('record_debt_payment'),
   recordSplitDebtPayment('record_split_debt_payment'),
   payCircleContribution('pay_circle_contribution'),
-  receiveCirclePayout('receive_circle_payout');
+  receiveCirclePayout('receive_circle_payout'),
+  createFinancialAccount('create_financial_account'),
+  createSavingsCircle('create_savings_circle'),
+  updateSavingsCircle('update_savings_circle'),
+  tableInsert('__table_insert'),
+  tableUpdate('__table_update'),
+  tableDelete('__table_delete');
 
   const SyncOpType(this.rpcName);
   final String rpcName;

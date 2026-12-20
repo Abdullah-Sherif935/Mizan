@@ -12,11 +12,14 @@ import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'features/accounts/data/accounts_repository.dart';
 import 'features/auth/data/auth_repository.dart';
+import 'features/budgets/data/budgets_repository.dart';
 import 'features/categories/data/categories_repository.dart';
 import 'features/circles/data/circles_repository.dart';
+import 'features/dashboard/data/dashboard_repository.dart';
 import 'features/debts/data/debts_repository.dart';
 import 'features/projects/data/projects_repository.dart';
 import 'features/recurring/data/recurring_repository.dart';
+import 'features/savings_goals/data/savings_goals_repository.dart';
 import 'features/settings/presentation/preferences_controller.dart';
 import 'features/sync/data/sync_engine.dart';
 import 'features/transactions/data/transactions_repository.dart';
@@ -142,7 +145,14 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
               ref.read(categoriesProvider.future).then((_) {}).catchError((_) {}),
               ref.read(projectsListProvider.future).then((_) {}).catchError((_) {}),
               ref.read(debtsListProvider.future).then((_) {}).catchError((_) {}),
+              ref.read(allDebtRemindersProvider.future).then((_) {}).catchError((_) {}),
               ref.read(circlesListProvider.future).then((_) {}).catchError((_) {}),
+              ref.read(recurringRulesProvider.future).then((_) {}).catchError((_) {}),
+              ref.read(savingsGoalsProvider.future).then((_) {}).catchError((_) {}),
+              ref.read(budgetProgressProvider.future).then((_) {}).catchError((_) {}),
+              ref.read(homeDashboardSummaryProvider.future).then((_) {}).catchError((_) {}),
+              ref.read(homeSpendingByProjectProvider.future).then((_) {}).catchError((_) {}),
+              ref.read(homeMonthlyCashflowSeriesProvider.future).then((_) {}).catchError((_) {}),
               ref
                   .read(transactionsRepositoryProvider)
                   .fetchTransactions(filter: const TransactionFilter(), page: 0, pageSize: 100)

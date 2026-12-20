@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../auth/data/auth_repository.dart';
@@ -7,6 +8,7 @@ import '../../sync/data/local_database.dart';
 import '../../sync/data/offline_cache_helper.dart';
 import '../../sync/data/offline_overlay.dart';
 import '../../sync/data/sync_engine.dart';
+import '../../sync/domain/sync_operation.dart';
 
 enum ProjectStatus {
   active('active'),
@@ -267,10 +269,12 @@ class ProjectCostReport {
 }
 
 class ProjectsRepository {
-  ProjectsRepository(this._client, this._localDb, {this.isOnlineCheck});
+  ProjectsRepository(this._client, this._localDb, this._syncEngine, {this.isOnlineCheck});
   final SupabaseClient _client;
   final LocalDatabase _localDb;
+  final SyncEngine _syncEngine;
   final bool Function()? isOnlineCheck;
+  static const _uuid = Uuid();
 
   bool get _isOnline => isOnlineCheck?.call() ?? true;
 
@@ -341,24 +345,50 @@ class ProjectsRepository {
     DateTime? startDate,
     DateTime? targetEndDate,
   }) async {
-    final row = await _client
-        .from('projects')
-        .insert({
-          'user_id': userId,
-          'name': name.trim(),
-          'description': description?.trim().isEmpty == true ? null : description?.trim(),
-          'currency_code': currencyCode.toUpperCase(),
-          'budget_amount': budgetAmount?.toDbString(),
-          'status': ProjectStatus.active.dbValue,
-          'tracking_mode': trackingMode.dbValue,
-          'color_hex': colorHex,
-          'icon': icon,
-          'start_date': startDate?.toIso8601String().split('T').first,
-          'target_end_date': targetEndDate?.toIso8601String().split('T').first,
-        })
-        .select('id')
-        .single();
-    return row['id'] as String;
+    final projectId = _uuid.v4();
+    final cur = currencyCode.toUpperCase();
+    final trimmedDesc = description?.trim().isEmpty == true ? null : description?.trim();
+    final dbRow = <String, dynamic>{
+      'id': projectId,
+      'user_id': userId,
+      'name': name.trim(),
+      'description': trimmedDesc,
+      'currency_code': cur,
+      'budget_amount': budgetAmount?.toDbString(),
+      'status': ProjectStatus.active.dbValue,
+      'tracking_mode': trackingMode.dbValue,
+      'color_hex': colorHex,
+      'icon': icon,
+      'start_date': startDate?.toIso8601String().split('T').first,
+      'target_end_date': targetEndDate?.toIso8601String().split('T').first,
+    };
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.tableInsert,
+      rpcParams: {'table': 'projects', 'values': dbRow},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to create project');
+    }
+
+    final summaryRow = <String, dynamic>{
+      ...dbRow,
+      'total_spent': '0.0000',
+      'expense_count': 0,
+      'total_income': '0.0000',
+      'income_count': 0,
+      'net_profit': '0.0000',
+      'remaining_budget': budgetAmount?.toDbString(),
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'projects_$userId',
+      transform: (curList) => [summaryRow, ...curList.where((r) => r['id'] != projectId)],
+    );
+    return projectId;
   }
 
   Future<void> updateProject({
@@ -371,7 +401,9 @@ class ProjectsRepository {
     String? colorHex,
     String? icon,
   }) async {
-    await _client.from('projects').update({
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final values = <String, dynamic>{
       'name': name.trim(),
       'description': description?.trim().isEmpty == true ? null : description?.trim(),
       'budget_amount': budgetAmount?.toDbString(),
@@ -379,7 +411,32 @@ class ProjectsRepository {
       if (trackingMode != null) 'tracking_mode': trackingMode.dbValue,
       'color_hex': ?colorHex,
       'icon': ?icon,
-    }).eq('id', projectId);
+    };
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableUpdate,
+      rpcParams: {'table': 'projects', 'id': projectId, 'values': values},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to update project');
+    }
+
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'projects_$uid',
+      transform: (curList) => curList.map((r) {
+        if (r['id'] != projectId) return r;
+        final curCode = (r['currency_code'] as String?) ?? 'EGP';
+        final spent = Money.fromDynamic(r['total_spent'], currencyCode: curCode);
+        return {
+          ...r,
+          ...values,
+          'remaining_budget': budgetAmount != null ? (budgetAmount - spent).toDbString() : null,
+        };
+      }).toList(),
+    );
   }
 }
 
@@ -387,6 +444,7 @@ final projectsRepositoryProvider = Provider<ProjectsRepository>((ref) {
   return ProjectsRepository(
     ref.watch(supabaseClientProvider),
     ref.watch(localDatabaseProvider),
+    ref.watch(syncEngineProvider),
     isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
   );
 });

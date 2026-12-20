@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../sync/data/local_database.dart';
 import '../../sync/data/offline_cache_helper.dart';
 import '../../sync/data/sync_engine.dart';
+import '../../sync/domain/sync_operation.dart';
 
 enum RecurringFrequency {
   daily('daily'),
@@ -85,10 +87,12 @@ class RecurringRule {
 }
 
 class RecurringRepository {
-  RecurringRepository(this._client, this._localDb, {this.isOnlineCheck});
+  RecurringRepository(this._client, this._localDb, this._syncEngine, {this.isOnlineCheck});
   final SupabaseClient _client;
   final LocalDatabase _localDb;
+  final SyncEngine _syncEngine;
   final bool Function()? isOnlineCheck;
+  static const _uuid = Uuid();
 
   bool get _isOnline => isOnlineCheck?.call() ?? true;
 
@@ -128,8 +132,10 @@ class RecurringRepository {
     DateTime? endDate,
     String? notes,
   }) async {
+    final id = _uuid.v4();
     final startStr = startDate.toIso8601String().split('T').first;
-    await _client.from('recurring_transactions').insert({
+    final row = <String, dynamic>{
+      'id': id,
       'user_id': userId,
       'title': title.trim(),
       'entry_type': entryType,
@@ -145,22 +151,72 @@ class RecurringRepository {
       'next_run_date': startStr,
       'is_active': true,
       'notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
-    });
+    };
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.tableInsert,
+      rpcParams: {'table': 'recurring_transactions', 'values': row},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to create recurring rule');
+    }
+
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'recurring_$userId',
+      transform: (curList) => [row, ...curList.where((r) => r['id'] != id)],
+    );
   }
 
   Future<void> toggleActive(String id, bool isActive) async {
-    await _client
-        .from('recurring_transactions')
-        .update({'is_active': isActive})
-        .eq('id', id);
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableUpdate,
+      rpcParams: {
+        'table': 'recurring_transactions',
+        'id': id,
+        'values': {'is_active': isActive},
+      },
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to update recurring rule');
+    }
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'recurring_$uid',
+      transform: (curList) =>
+          curList.map((r) => r['id'] == id ? {...r, 'is_active': isActive} : r).toList(),
+    );
   }
 
   Future<void> deleteRule(String id) async {
-    await _client.from('recurring_transactions').delete().eq('id', id);
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableDelete,
+      rpcParams: {'table': 'recurring_transactions', 'id': id},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to delete recurring rule');
+    }
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'recurring_$uid',
+      transform: (curList) => curList.where((r) => r['id'] != id).toList(),
+    );
   }
 
   /// Idempotently executes all due recurring rules up to today via PostgreSQL RPC.
+  /// Returns 0 gracefully when offline.
   Future<int> processDueNow() async {
+    if (!_isOnline) return 0;
     final today = DateTime.now().toIso8601String().split('T').first;
     final res = await _client.rpc('process_due_recurring_transactions', params: {
       'p_as_of': today,
@@ -173,6 +229,7 @@ final recurringRepositoryProvider = Provider<RecurringRepository>((ref) {
   return RecurringRepository(
     ref.watch(supabaseClientProvider),
     ref.watch(localDatabaseProvider),
+    ref.watch(syncEngineProvider),
     isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
   );
 });

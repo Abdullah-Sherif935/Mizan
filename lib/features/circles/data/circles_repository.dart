@@ -1,6 +1,7 @@
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../accounts/domain/account_model.dart';
@@ -274,6 +275,7 @@ class CirclesRepository {
   final SyncEngine _syncEngine;
   final LocalDatabase _localDb;
   final bool Function()? isOnlineCheck;
+  static const _uuid = Uuid();
 
   bool get _isOnline => isOnlineCheck?.call() ?? true;
 
@@ -329,20 +331,85 @@ class CirclesRepository {
     String colorHex = '#0F766E',
     String? notes,
   }) async {
-    final res = await _client.rpc('create_savings_circle', params: {
-      'p_name': name.trim(),
-      'p_monthly_amount': monthlyAmount.toDbString(),
-      'p_total_months': totalMonths,
-      'p_start_date': startDate.toIso8601String().split('T').first,
-      'p_payment_day': paymentDay.clamp(1, 31),
-      'p_reminder_days_before': reminderDaysBefore.clamp(0, 14),
-      'p_currency_code': monthlyAmount.currencyCode,
-      'p_organizer_name': organizerName?.trim(),
-      'p_color_hex': colorHex,
-      'p_notes': notes?.trim(),
-      'p_payouts': payouts.map((p) => p.toRpcMap()).toList(),
-    });
-    return res as String;
+    final uid = _uid;
+    final circleId = _uuid.v4();
+    final startStr = startDate.toIso8601String().split('T').first;
+    final payoutMaps = payouts.map((p) {
+      final pid = _uuid.v4();
+      return {
+        'id': pid,
+        ...p.toRpcMap(),
+      };
+    }).toList();
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.createSavingsCircle,
+      rpcParams: {
+        'p_circle_id': circleId,
+        'p_name': name.trim(),
+        'p_monthly_amount': monthlyAmount.toDbString(),
+        'p_total_months': totalMonths,
+        'p_start_date': startStr,
+        'p_payment_day': paymentDay.clamp(1, 31),
+        'p_reminder_days_before': reminderDaysBefore.clamp(0, 14),
+        'p_currency_code': monthlyAmount.currencyCode,
+        'p_organizer_name': organizerName?.trim(),
+        'p_color_hex': colorHex,
+        'p_notes': notes?.trim(),
+        'p_payouts': payoutMaps,
+      },
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to create savings circle');
+    }
+
+    final totalExpected = payouts.fold(
+      Money.zero(currencyCode: monthlyAmount.currencyCode),
+      (acc, p) => acc + p.expectedAmount,
+    );
+    final localCircle = <String, dynamic>{
+      'id': circleId,
+      'name': name.trim(),
+      'organizer_name': organizerName?.trim().isEmpty == true ? null : organizerName?.trim(),
+      'currency_code': monthlyAmount.currencyCode,
+      'monthly_amount': monthlyAmount.toDbString(),
+      'total_months': totalMonths,
+      'start_date': startStr,
+      'payment_day': paymentDay.clamp(1, 31),
+      'reminder_days_before': reminderDaysBefore.clamp(0, 14),
+      'status': 'active',
+      'color_hex': colorHex,
+      'notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+      'ledger_account_id': 'pending_circle_ledger_$circleId',
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'total_paid': '0.0000',
+      'paid_count': 0,
+      'total_received': '0.0000',
+      'total_expected_payout': totalExpected.toDbString(),
+      'net_position': '0.0000',
+      'payouts': payoutMaps
+          .map((m) => {
+                'id': m['id'],
+                'month_number': m['month_number'],
+                'expected_amount': m['expected_amount'],
+                'received_amount': '0.0000',
+                'received_at': null,
+                'journal_entry_id': null,
+                'is_received': false,
+                'notes': m['notes'],
+              })
+          .toList(),
+      'contributions': const <Map<String, dynamic>>[],
+    };
+
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'circles_$uid',
+      transform: (curList) => [localCircle, ...curList.where((r) => r['id'] != circleId)],
+    );
+    return circleId;
   }
 
   Future<void> updateCircle({
@@ -359,20 +426,78 @@ class CirclesRepository {
     SavingsCircleStatus? status,
     List<CirclePayoutInput>? payouts,
   }) async {
-    await _client.rpc('update_savings_circle', params: {
-      'p_circle_id': circleId,
-      'p_name': name.trim(),
-      'p_monthly_amount': monthlyAmount.toDbString(),
-      'p_total_months': totalMonths,
-      'p_start_date': startDate.toIso8601String().split('T').first,
-      'p_payment_day': paymentDay.clamp(1, 31),
-      'p_reminder_days_before': reminderDaysBefore.clamp(0, 14),
-      'p_organizer_name': organizerName?.trim(),
-      'p_color_hex': colorHex,
-      'p_notes': notes?.trim(),
-      'p_status': status?.dbValue,
-      'p_payouts': payouts?.map((p) => p.toRpcMap()).toList(),
-    });
+    final uid = _uid;
+    final startStr = startDate.toIso8601String().split('T').first;
+    final payoutMaps = payouts?.map((p) => p.toRpcMap()).toList();
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.updateSavingsCircle,
+      rpcParams: {
+        'p_circle_id': circleId,
+        'p_name': name.trim(),
+        'p_monthly_amount': monthlyAmount.toDbString(),
+        'p_total_months': totalMonths,
+        'p_start_date': startStr,
+        'p_payment_day': paymentDay.clamp(1, 31),
+        'p_reminder_days_before': reminderDaysBefore.clamp(0, 14),
+        'p_organizer_name': organizerName?.trim(),
+        'p_color_hex': colorHex,
+        'p_notes': notes?.trim(),
+        'p_status': status?.dbValue,
+        'p_payouts': payoutMaps,
+      },
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to update savings circle');
+    }
+
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'circles_$uid',
+      transform: (curList) => curList.map((r) {
+        if (r['id'] != circleId) return r;
+        final existingPayouts = (r['payouts'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        List<Map<String, dynamic>> nextPayouts = existingPayouts;
+        if (payouts != null) {
+          final received = existingPayouts.where((p) => p['is_received'] == true).toList();
+          final newUnreceived = payouts
+              .where((p) => !p.isReceived)
+              .map((p) => {
+                    'id': _uuid.v4(),
+                    'month_number': p.monthNumber,
+                    'expected_amount': p.expectedAmount.toDbString(),
+                    'received_amount': '0.0000',
+                    'received_at': null,
+                    'journal_entry_id': null,
+                    'is_received': false,
+                    'notes': p.notes,
+                  })
+              .toList();
+          nextPayouts = [...received, ...newUnreceived]
+            ..sort((a, b) =>
+                ((a['month_number'] as num?) ?? 0).compareTo((b['month_number'] as num?) ?? 0));
+        }
+        return {
+          ...r,
+          'name': name.trim(),
+          'organizer_name': organizerName?.trim().isEmpty == true ? null : organizerName?.trim(),
+          'monthly_amount': monthlyAmount.toDbString(),
+          'total_months': totalMonths,
+          'start_date': startStr,
+          'payment_day': paymentDay.clamp(1, 31),
+          'reminder_days_before': reminderDaysBefore.clamp(0, 14),
+          'color_hex': colorHex,
+          'notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+          if (status != null) 'status': status.dbValue,
+          'payouts': nextPayouts,
+        };
+      }).toList(),
+    );
   }
 
   Future<SyncOperation> payContribution({

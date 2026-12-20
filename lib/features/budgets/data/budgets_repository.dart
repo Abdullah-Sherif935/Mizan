@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/config/supabase_client.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../auth/data/auth_repository.dart';
@@ -8,6 +9,7 @@ import '../../settings/presentation/preferences_controller.dart';
 import '../../sync/data/local_database.dart';
 import '../../sync/data/offline_cache_helper.dart';
 import '../../sync/data/sync_engine.dart';
+import '../../sync/domain/sync_operation.dart';
 
 class BudgetProgressItem {
   const BudgetProgressItem({
@@ -61,10 +63,12 @@ class BudgetProgressItem {
 }
 
 class BudgetsRepository {
-  BudgetsRepository(this._client, this._localDb, {this.isOnlineCheck});
+  BudgetsRepository(this._client, this._localDb, this._syncEngine, {this.isOnlineCheck});
   final SupabaseClient _client;
   final LocalDatabase _localDb;
+  final SyncEngine _syncEngine;
   final bool Function()? isOnlineCheck;
+  static const _uuid = Uuid();
 
   bool get _isOnline => isOnlineCheck?.call() ?? true;
 
@@ -103,7 +107,9 @@ class BudgetsRepository {
     String? categoryId,
     double alertThresholdPct = 80,
   }) async {
-    await _client.from('budgets').insert({
+    final id = _uuid.v4();
+    final dbRow = <String, dynamic>{
+      'id': id,
       'user_id': userId,
       'category_id': categoryId,
       'name': name.trim(),
@@ -112,11 +118,60 @@ class BudgetsRepository {
       'period_year': year,
       'period_month': month,
       'alert_threshold_pct': alertThresholdPct,
-    });
+    };
+
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: userId,
+      type: SyncOpType.tableInsert,
+      rpcParams: {'table': 'budgets', 'values': dbRow},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to save budget');
+    }
+
+    final progressRow = <String, dynamic>{
+      'budget_id': id,
+      'category_id': categoryId,
+      'category_name': null,
+      'category_name_ar': null,
+      'name': name.trim(),
+      'currency_code': amount.currencyCode,
+      'budget_amount': amount.toDbString(),
+      'spent_amount': '0.0000',
+      'remaining_amount': amount.toDbString(),
+      'usage_pct': 0,
+      'alert_threshold_pct': alertThresholdPct,
+      'is_over_budget': false,
+      'is_near_limit': false,
+    };
+    await OfflineCacheHelper.mutateCachedList(
+      localDb: _localDb,
+      cacheKey: 'budgets_${userId}_${amount.currencyCode}_${year}_$month',
+      transform: (curList) => [progressRow, ...curList.where((r) => r['budget_id'] != id)],
+    );
   }
 
   Future<void> deleteBudget(String budgetId) async {
-    await _client.from('budgets').delete().eq('id', budgetId);
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Authentication required');
+    final op = await _syncEngine.enqueueAndTrySync(
+      userId: uid,
+      type: SyncOpType.tableDelete,
+      rpcParams: {'table': 'budgets', 'id': budgetId},
+    );
+    if (op.status == SyncOpStatus.conflict) {
+      await _syncEngine.discardConflict(op.id);
+      throw Exception(op.lastError ?? 'Failed to delete budget');
+    }
+    final now = DateTime.now();
+    for (final cur in const ['EGP', 'USD', 'SAR', 'EUR', 'AED']) {
+      await OfflineCacheHelper.mutateCachedList(
+        localDb: _localDb,
+        cacheKey: 'budgets_${uid}_${cur}_${now.year}_${now.month}',
+        transform: (curList) => curList.where((r) => r['budget_id'] != budgetId).toList(),
+      );
+    }
   }
 }
 
@@ -124,6 +179,7 @@ final budgetsRepositoryProvider = Provider<BudgetsRepository>((ref) {
   return BudgetsRepository(
     ref.watch(supabaseClientProvider),
     ref.watch(localDatabaseProvider),
+    ref.watch(syncEngineProvider),
     isOnlineCheck: () => ref.read(syncControllerProvider).isOnline,
   );
 });
