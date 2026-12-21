@@ -30,7 +30,9 @@ void invalidateFinancialProviders(WidgetRef ref) {
   ref.invalidate(accountsListProvider);
   ref.invalidate(activeAccountsProvider);
   ref.invalidate(dashboardSummaryProvider);
+  ref.invalidate(previousPeriodSummaryProvider);
   ref.invalidate(spendingByCategoryProvider);
+  ref.invalidate(spendingByProjectProvider);
   ref.invalidate(monthlyCashflowSeriesProvider);
   ref.invalidate(homeDashboardSummaryProvider);
   ref.invalidate(homeSpendingByCategoryProvider);

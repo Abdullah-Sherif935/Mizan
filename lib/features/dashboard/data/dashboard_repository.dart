@@ -48,6 +48,32 @@ class DashboardPeriod {
           ? DateTime.utc(year, month + 1, 1)
           : DateTime.utc(year + 1, 1, 1));
 
+  DashboardPeriod? get previousPeriod {
+    if (isAllTime) return null;
+    if (mode == DashboardPeriodMode.yearly) {
+      return DashboardPeriod(mode: DashboardPeriodMode.yearly, year: year - 1, month: 1);
+    }
+    final prev = DateTime(year, month - 1, 1);
+    return DashboardPeriod(mode: DashboardPeriodMode.monthly, year: prev.year, month: prev.month);
+  }
+
+  /// Elapsed days in this period (capped to today for the current month/year so daily average is accurate).
+  int get elapsedDays {
+    final now = DateTime.now();
+    if (isAllTime) return 30;
+    if (mode == DashboardPeriodMode.monthly) {
+      final totalDays = DateTime(year, month + 1, 0).day;
+      if (year == now.year && month == now.month) return now.day.clamp(1, totalDays);
+      return totalDays;
+    }
+    final isLeap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    final totalDays = isLeap ? 366 : 365;
+    if (year == now.year) {
+      return now.difference(DateTime(year, 1, 1)).inDays + 1;
+    }
+    return totalDays;
+  }
+
   DashboardPeriod copyWith({DashboardPeriodMode? mode, int? year, int? month, bool? isAllTime}) {
     return DashboardPeriod(
       mode: mode ?? this.mode,
@@ -56,6 +82,17 @@ class DashboardPeriod {
       isAllTime: isAllTime ?? this.isAllTime,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is DashboardPeriod &&
+      other.mode == mode &&
+      other.year == year &&
+      other.month == month &&
+      other.isAllTime == isAllTime;
+
+  @override
+  int get hashCode => Object.hash(mode, year, month, isAllTime);
 }
 
 class DashboardSummary {
@@ -406,9 +443,13 @@ class DashboardPeriodNotifier extends Notifier<DashboardPeriod> {
     return DashboardPeriod(mode: DashboardPeriodMode.monthly, year: now.year, month: now.month);
   }
 
-  void setMode(DashboardPeriodMode mode) => state = state.copyWith(mode: mode);
+  void setMode(DashboardPeriodMode mode) =>
+      state = state.copyWith(mode: mode, isAllTime: false);
+
+  void setAllTime() => state = state.copyWith(isAllTime: true);
 
   void previous() {
+    if (state.isAllTime) return;
     if (state.mode == DashboardPeriodMode.yearly) {
       state = state.copyWith(year: state.year - 1);
     } else {
@@ -418,6 +459,7 @@ class DashboardPeriodNotifier extends Notifier<DashboardPeriod> {
   }
 
   void next() {
+    if (state.isAllTime) return;
     if (state.mode == DashboardPeriodMode.yearly) {
       state = state.copyWith(year: state.year + 1);
     } else {
@@ -449,6 +491,28 @@ final spendingByCategoryProvider = FutureProvider<List<CategorySpendingSlice>>((
   return ref
       .watch(dashboardRepositoryProvider)
       .fetchSpendingByCategory(currencyCode: currency, period: period);
+});
+
+final spendingByProjectProvider = FutureProvider<List<ProjectSpendingSlice>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return [];
+  final currency = ref.watch(preferencesProvider).defaultCurrency;
+  final period = ref.watch(dashboardPeriodProvider);
+  return ref
+      .watch(dashboardRepositoryProvider)
+      .fetchSpendingByProject(currencyCode: currency, period: period);
+});
+
+final previousPeriodSummaryProvider = FutureProvider<DashboardSummary?>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return null;
+  final currency = ref.watch(preferencesProvider).defaultCurrency;
+  final period = ref.watch(dashboardPeriodProvider);
+  final prev = period.previousPeriod;
+  if (prev == null) return null;
+  return ref
+      .watch(dashboardRepositoryProvider)
+      .fetchSummary(currencyCode: currency, period: prev);
 });
 
 final monthlyCashflowSeriesProvider = FutureProvider<List<MonthlyCashflowPoint>>((ref) async {
