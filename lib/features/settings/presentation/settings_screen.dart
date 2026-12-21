@@ -10,6 +10,7 @@ import '../../../shared/widgets/common_widgets.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../onboarding/presentation/onboarding_screen.dart';
 import '../../sync/data/sync_engine.dart';
+import 'app_update_widgets.dart';
 import 'preferences_controller.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -500,6 +501,11 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+
+          const SizedBox(height: 14),
+
+          // Automatic In-App GitHub Releases Updater
+          const AppUpdateSettingsCard(),
 
           const SizedBox(height: 14),
 

@@ -145,11 +145,13 @@ jobs:
           body: |
             ## Mizan v${{ steps.meta.outputs.version }} — Personal Finance Management App (Android)
 
-            Download **`Mizan.apk`** below to install or update Mizan seamlessly on Android (Android 6.0+ / API 23+).
+            Download **`Mizan.apk`** below or update automatically from inside **Mizan → Settings → App Updates** (in-place update without uninstalling or losing any data).
 
-            ### What's New in v1.0.9
-            - **Full Offline Edit & Delete Transactions**: Editing or deleting any existing transaction now works 100% offline with instant local updates to Account balances, Net Worth, Projects, and Transaction lists — and silently syncs in FIFO order when internet returns.
-            - **Cleaner Income Project Label**: Shows "المشروع (اختياري)" cleanly on the Income tab.
-            - Includes all v1.0.8 features: True Offline-First SQLite caching, All-Time Home Dashboard, Income & Expense Projects, 20 Curated Project Icons & 10 Color-Synced Swatches, Add More to Existing Debt, All-Time Transactions Filter, and Local + Firebase FCM Background Notifications.
+            ### Highlights in v${{ steps.meta.outputs.version }}
+            - **Automatic In-App Updates (GitHub OTA)**: Detects new releases automatically, notifies users, compares Installed vs Latest version inside Settings, downloads the APK with live progress, and installs in-place without losing data.
+            - **Executive Reports Screen**: Monthly / Yearly / All-Time period filter, Savings Rate gauge, Smart Insights, Interactive Category/Project Donut Chart, Monthly Cashflow Bar Chart, Top 5 Expenses, and Direct PDF/CSV download to `Downloads/Mizan`.
+            - **Home Hero Card & Calculator Keypad**: Shows Total Financial Accounts Balance at top with a sleek 2x2 KPI layout, plus a built-in Decimal fintech calculator (`+ - × ÷`, `00`, `000`) on all amount fields.
+            - **Bank-Grade Security & Alerts**: 100% opaque Biometric App Lock + Android Recents privacy shield, audible v2 notification channels, and a 6-page bilingual Welcome & Feature Tour.
+            - **Savings Circles (الجمعيات) & Universal Offline-First**: Full offline CRUD with silent FIFO background sync.
           files: |
             build/app/outputs/flutter-apk/Mizan.apk

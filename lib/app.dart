@@ -10,6 +10,7 @@ import 'core/notifications/notification_service.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'core/update/app_update_service.dart';
 import 'features/accounts/data/accounts_repository.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/budgets/data/budgets_repository.dart';
@@ -47,6 +48,13 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          ref.read(appUpdateControllerProvider.notifier).checkForUpdates(silent: true),
+        );
+      }
+    });
   }
 
   @override
@@ -93,7 +101,13 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
       final sync = ref.read(syncControllerProvider);
       if (sync.isOnline) {
         ref.read(syncControllerProvider.notifier).syncNow();
+        unawaited(
+          ref.read(appUpdateControllerProvider.notifier).checkForUpdates(silent: true),
+        );
       }
+      unawaited(
+        ref.read(appUpdateControllerProvider.notifier).retryInstallAfterPermissionReturn(),
+      );
       // Re-lock on mobile resume if Biometric Lock is enabled and app was backgrounded > 3s
       final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
       if (!kIsWeb &&

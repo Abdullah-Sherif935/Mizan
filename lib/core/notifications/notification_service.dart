@@ -84,6 +84,7 @@ class NotificationService {
   static const int _projectBudgetBaseId = 4500;
   static const int _circleBaseId = 5000;
   static const int _testNotificationId = 9001;
+  static const int _updateNotificationId = 9002;
 
   final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
   StreamSubscription<String>? _tokenRefreshSub;
@@ -250,6 +251,8 @@ class NotificationService {
       });
 
       _firebaseReady = true;
+      // Subscribe to free FCM broadcast topic for instant release announcements
+      unawaited(FirebaseMessaging.instance.subscribeToTopic('mizan_updates').catchError((_) {}));
     } catch (_) {
       // Firebase config (google-services.json) not present in this build; local notifications still work 100%.
       _firebaseReady = false;
@@ -656,6 +659,27 @@ class NotificationService {
         );
       } catch (_) {}
     }
+  }
+
+  /// Alerts the user with an audible notification when a newer Mizan release is published on GitHub.
+  Future<void> showUpdateAvailableNotification({
+    required String version,
+    required bool isArabic,
+  }) async {
+    await initialize();
+    if (!isMobileNative) return;
+    try {
+      await _local.show(
+        id: _updateNotificationId,
+        title: isArabic
+            ? 'تحديث جديد متاح لتطبيق ميزان (v$version)'
+            : 'New Mizan Update Available (v$version)',
+        body: isArabic
+            ? 'افتح الإعدادات ← تحديثات التطبيق للتنزيل والتثبيت التلقائي بدون فقدان بياناتك.'
+            : 'Open Settings → App Updates to download and install automatically without losing data.',
+        notificationDetails: _audibleDetails(_chPushId, 'Mizan Updates & Push Alerts'),
+      );
+    } catch (_) {}
   }
 
   /// Fires an immediate test notification so the user can confirm background notifications work.

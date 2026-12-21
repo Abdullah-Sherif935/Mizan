@@ -5,12 +5,14 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/update/app_update_service.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/mizan_brand.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../projects/domain/project_icons.dart';
+import '../../settings/presentation/app_update_widgets.dart';
 import '../../settings/presentation/preferences_controller.dart';
 import '../../transactions/data/transactions_repository.dart';
 import '../../transactions/domain/transaction_model.dart';
@@ -36,6 +38,7 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final prefs = ref.watch(preferencesProvider);
+    final hasAppUpdate = ref.watch(appUpdateControllerProvider.select((s) => s.hasUpdate));
     final summaryAsync = ref.watch(homeDashboardSummaryProvider);
     final accountsAsync = ref.watch(activeAccountsProvider);
     final spendingAsync = ref.watch(homeSpendingByProjectProvider);
@@ -65,7 +68,29 @@ class DashboardScreen extends ConsumerWidget {
           IconButton(
             tooltip: l10n.t('nav_settings'),
             onPressed: () => context.push('/settings'),
-            icon: const Icon(Icons.settings_outlined),
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Icon(Icons.settings_outlined),
+                if (hasAppUpdate)
+                  Positioned(
+                    top: -2,
+                    right: -2,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: AppColors.expense,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: theme.colorScheme.surface,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(width: 4),
         ],
@@ -78,6 +103,7 @@ class DashboardScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 108),
           children: [
+            const HomeUpdateBanner(),
             // Net Worth Hero Card + All-Time Position & Cash Flow Metrics
             summaryAsync.when(
               loading: () => const MizanCard(
