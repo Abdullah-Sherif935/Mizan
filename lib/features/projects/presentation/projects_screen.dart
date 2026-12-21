@@ -5,6 +5,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../../shared/widgets/mizan_brand.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../settings/presentation/preferences_controller.dart';
@@ -176,10 +177,11 @@ Future<void> showProjectFormSheet(
                 children: [
                   Expanded(
                     flex: 2,
-                    child: TextField(
+                    child: MizanAmountField(
                       controller: budgetCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(labelText: l10n.t('project_budget_optional')),
+                      labelText: l10n.t('project_budget_optional'),
+                      currencyCode: currency,
+                      allowZero: true,
                     ),
                   ),
                   const SizedBox(width: 12),

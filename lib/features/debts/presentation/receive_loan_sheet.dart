@@ -6,6 +6,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../accounts/domain/account_model.dart';
 import '../../auth/data/auth_repository.dart';
@@ -240,13 +241,12 @@ class _ReceiveLoanSheetState extends ConsumerState<ReceiveLoanSheet> {
                 children: [
                   Expanded(
                     flex: 2,
-                    child: TextFormField(
+                    child: MizanAmountField(
                       controller: _totalCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: l10n.t('total_loan_amount'),
-                        prefixIcon: const Icon(Icons.payments_outlined),
-                      ),
+                      labelText: l10n.t('total_loan_amount'),
+                      currencyCode: _currency,
+                      prefixIcon: const Icon(Icons.payments_outlined),
+                      onChanged: (_) => setState(() {}),
                       validator: (v) {
                         final dec = _tryParseDecimal(v ?? '');
                         if (dec == null || dec <= Decimal.zero) {
@@ -431,14 +431,12 @@ class _ReceiveLoanSheetState extends ConsumerState<ReceiveLoanSheet> {
                               const SizedBox(width: 10),
                               Expanded(
                                 flex: 2,
-                                child: TextFormField(
+                                child: MizanAmountField(
                                   controller: _rows[i].amountCtrl,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(decimal: true),
-                                  decoration: InputDecoration(
-                                    labelText: l10n.t('amount'),
-                                    isDense: true,
-                                  ),
+                                  labelText: l10n.t('amount'),
+                                  currencyCode: _currency,
+                                  isDense: true,
+                                  onChanged: (_) => setState(() {}),
                                   validator: (v) {
                                     final dec = _tryParseDecimal(v ?? '');
                                     if (dec == null || dec <= Decimal.zero) {

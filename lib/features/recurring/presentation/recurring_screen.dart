@@ -5,6 +5,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/notifications/notification_service.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../auth/data/auth_repository.dart';
 import '../data/recurring_repository.dart';
@@ -78,10 +79,9 @@ class RecurringScreen extends ConsumerWidget {
                     },
                   ),
                   const SizedBox(height: 12),
-                  TextField(
+                  MizanAmountField(
                     controller: amountCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: l10n.t('amount')),
+                    labelText: l10n.t('amount'),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<RecurringFrequency>(

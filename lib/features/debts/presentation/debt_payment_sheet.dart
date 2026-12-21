@@ -8,6 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../accounts/domain/account_model.dart';
 import '../../auth/data/auth_repository.dart';
@@ -393,14 +394,12 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
-              TextField(
+              MizanAmountField(
                 controller: _remAmountCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: l10n.isArabic
-                      ? 'المبلغ المخطط سداده (${debt.currencyCode})'
-                      : 'Planned Amount (${debt.currencyCode})',
-                ),
+                labelText: l10n.isArabic
+                    ? 'المبلغ المخطط سداده (${debt.currencyCode})'
+                    : 'Planned Amount (${debt.currencyCode})',
+                currencyCode: debt.currencyCode,
               ),
               const SizedBox(height: 10),
               Row(
@@ -591,12 +590,10 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                       }),
                     ),
                     if (!_splitMode) ...[
-                      TextFormField(
+                      MizanAmountField(
                         controller: _amountCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: InputDecoration(
-                          labelText: '${l10n.t('amount')} (${debt.currencyCode})',
-                        ),
+                        labelText: '${l10n.t('amount')} (${debt.currencyCode})',
+                        currencyCode: debt.currencyCode,
                         validator: (v) {
                           if (v == null || v.trim().isEmpty) return l10n.t('required_field');
                           try {
@@ -677,14 +674,12 @@ class _DebtPaymentSheetState extends ConsumerState<DebtPaymentSheet> {
                               const SizedBox(width: 8),
                               Expanded(
                                 flex: 2,
-                                child: TextFormField(
+                                child: MizanAmountField(
                                   controller: _splitLegs[i].amountCtrl,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(decimal: true),
-                                  decoration: InputDecoration(
-                                    labelText: l10n.t('amount'),
-                                    isDense: true,
-                                  ),
+                                  labelText: l10n.t('amount'),
+                                  currencyCode: debt.currencyCode,
+                                  isDense: true,
+                                  onChanged: (_) => setState(() {}),
                                 ),
                               ),
                               if (_splitLegs.length > 1)

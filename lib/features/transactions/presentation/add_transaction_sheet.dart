@@ -9,6 +9,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../accounts/domain/account_model.dart';
 import '../../auth/data/auth_repository.dart';
@@ -566,16 +567,14 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
                     ],
                   ),
                   const SizedBox(height: 16),
-                  TextFormField(
+                  MizanAmountField(
                     controller: _amountCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    labelText: '${l10n.t('amount')} (${activeAcc.currencyCode})',
+                    currencyCode: activeAcc.currencyCode,
+                    prefixIcon: const Icon(Icons.attach_money),
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),
-                    decoration: InputDecoration(
-                      labelText: '${l10n.t('amount')} (${activeAcc.currencyCode})',
-                      prefixIcon: const Icon(Icons.attach_money),
-                    ),
                     validator: (v) {
                       if (v == null || v.trim().isEmpty) return l10n.t('required_field');
                       try {
@@ -620,10 +619,11 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet>
                       validator: (v) => v == null ? l10n.t('required_field') : null,
                     ),
                     const SizedBox(height: 12),
-                    TextFormField(
+                    MizanAmountField(
                       controller: _feeCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(labelText: l10n.t('fee')),
+                      labelText: l10n.t('fee'),
+                      currencyCode: activeAcc.currencyCode,
+                      allowZero: true,
                     ),
                     const SizedBox(height: 12),
                   ],

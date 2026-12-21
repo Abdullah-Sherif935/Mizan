@@ -6,6 +6,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../settings/presentation/preferences_controller.dart';
 import '../data/circles_repository.dart';
 
@@ -333,13 +334,11 @@ class _CircleFormSheetState extends ConsumerState<CircleFormSheet> {
                 children: [
                   Expanded(
                     flex: 2,
-                    child: TextFormField(
+                    child: MizanAmountField(
                       controller: _monthlyCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: l10n.t('monthly_installment'),
-                        hintText: '2000',
-                      ),
+                      labelText: l10n.t('monthly_installment'),
+                      hintText: '2000',
+                      currencyCode: _currency,
                       onChanged: (_) => setState(() => _autoFillSinglePayout()),
                       validator: (v) {
                         final d = Decimal.tryParse((v ?? '').trim());
@@ -538,15 +537,12 @@ class _CircleFormSheetState extends ConsumerState<CircleFormSheet> {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: TextFormField(
+                        child: MizanAmountField(
                           controller: row.amountCtrl,
                           enabled: !row.isReceived,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: InputDecoration(
-                            labelText: l10n.t('expected_payout_amount'),
-                            isDense: true,
-                            suffixText: _currency,
-                          ),
+                          labelText: l10n.t('expected_payout_amount'),
+                          isDense: true,
+                          currencyCode: _currency,
                           onChanged: (_) => setState(() {}),
                         ),
                       ),

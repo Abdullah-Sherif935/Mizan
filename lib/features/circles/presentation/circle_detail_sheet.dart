@@ -8,6 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../accounts/domain/account_model.dart';
 import '../../transactions/data/transactions_repository.dart';
@@ -684,12 +685,10 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: TextFormField(
+                    child: MizanAmountField(
                       controller: _payAmountCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: '${l10n.t('amount')} (${circle.currencyCode})',
-                      ),
+                      labelText: '${l10n.t('amount')} (${circle.currencyCode})',
+                      currencyCode: circle.currencyCode,
                     ),
                   ),
                 ],
@@ -847,13 +846,11 @@ class _CircleDetailSheetState extends ConsumerState<CircleDetailSheet> {
                         const SizedBox(width: 8),
                         Expanded(
                           flex: 2,
-                          child: TextFormField(
+                          child: MizanAmountField(
                             controller: row.amountCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: InputDecoration(
-                              labelText: l10n.t('amount'),
-                              isDense: true,
-                            ),
+                            labelText: l10n.t('amount'),
+                            currencyCode: circle.currencyCode,
+                            isDense: true,
                           ),
                         ),
                         if (_payoutAllocs.length > 1)

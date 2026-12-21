@@ -5,6 +5,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../settings/presentation/preferences_controller.dart';
@@ -44,16 +45,17 @@ class SavingsGoalsScreen extends ConsumerWidget {
                 const SizedBox(height: 12),
                 TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Goal Name')),
                 const SizedBox(height: 12),
-                TextField(
+                MizanAmountField(
                   controller: targetCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: '${l10n.t('target_amount')} ($currency)'),
+                  labelText: '${l10n.t('target_amount')} ($currency)',
+                  currencyCode: currency,
                 ),
                 const SizedBox(height: 12),
-                TextField(
+                MizanAmountField(
                   controller: currentCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: l10n.t('current_progress')),
+                  labelText: l10n.t('current_progress'),
+                  currencyCode: currency,
+                  allowZero: true,
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String?>(
@@ -167,10 +169,11 @@ class SavingsGoalsScreen extends ConsumerWidget {
                               context: context,
                               builder: (ctx) => AlertDialog(
                                 title: Text(l10n.t('contribute')),
-                                content: TextField(
+                                content: MizanAmountField(
                                   controller: ctrl,
-                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  decoration: InputDecoration(labelText: l10n.t('current_progress')),
+                                  labelText: l10n.t('current_progress'),
+                                  currencyCode: g.currencyCode,
+                                  allowZero: true,
                                 ),
                                 actions: [
                                   TextButton(

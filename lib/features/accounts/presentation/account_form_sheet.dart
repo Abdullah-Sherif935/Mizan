@@ -4,6 +4,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../settings/presentation/preferences_controller.dart';
 import '../data/accounts_repository.dart';
 import '../domain/account_model.dart';
@@ -196,19 +197,19 @@ class _AccountFormSheetState extends ConsumerState<AccountFormSheet> {
               ),
               const SizedBox(height: 12),
               if (!_isEditing) ...[
-                TextFormField(
+                MizanAmountField(
                   controller: _openingCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                  decoration: InputDecoration(
-                    labelText: l10n.t('opening_balance'),
-                    helperText: _type == FinancialAccountType.creditCard
-                        ? (l10n.isArabic
-                            ? 'أدخل قيمة سالبة إذا كان عليك رصيد مستحق حالياً (مثال: -2500)'
-                            : 'Enter negative value if you currently owe a balance (e.g. -2500)')
-                        : (l10n.isArabic
-                            ? 'يدعم الرصيد الافتتاحي الموجب أو السالب (السحب على المكشوف)'
-                            : 'Supports positive or negative (overdraft) starting balance'),
-                  ),
+                  labelText: l10n.t('opening_balance'),
+                  currencyCode: _currency,
+                  allowNegative: true,
+                  allowZero: true,
+                  helperText: _type == FinancialAccountType.creditCard
+                      ? (l10n.isArabic
+                          ? 'أدخل قيمة سالبة إذا كان عليك رصيد مستحق حالياً (مثال: -2500)'
+                          : 'Enter negative value if you currently owe a balance (e.g. -2500)')
+                      : (l10n.isArabic
+                          ? 'يدعم الرصيد الافتتاحي الموجب أو السالب (السحب على المكشوف)'
+                          : 'Supports positive or negative (overdraft) starting balance'),
                   validator: (v) {
                     if (v == null || v.trim().isEmpty) return null;
                     try {
@@ -222,10 +223,11 @@ class _AccountFormSheetState extends ConsumerState<AccountFormSheet> {
                 const SizedBox(height: 12),
               ],
               if (_type == FinancialAccountType.creditCard) ...[
-                TextFormField(
+                MizanAmountField(
                   controller: _creditLimitCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: l10n.t('credit_limit')),
+                  labelText: l10n.t('credit_limit'),
+                  currencyCode: _currency,
+                  allowZero: true,
                 ),
                 const SizedBox(height: 12),
               ],

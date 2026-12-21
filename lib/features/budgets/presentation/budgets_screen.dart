@@ -4,6 +4,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../categories/data/categories_repository.dart';
 import '../../dashboard/data/dashboard_repository.dart';
@@ -76,10 +77,10 @@ class BudgetsScreen extends ConsumerWidget {
                   decoration: InputDecoration(labelText: l10n.t('description')),
                 ),
                 const SizedBox(height: 12),
-                TextField(
+                MizanAmountField(
                   controller: amountCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: '${l10n.t('amount')} ($currency)'),
+                  labelText: '${l10n.t('amount')} ($currency)',
+                  currencyCode: currency,
                 ),
                 const SizedBox(height: 16),
                 FilledButton(

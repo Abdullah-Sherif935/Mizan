@@ -6,6 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/mizan_amount_field.dart';
 import '../../accounts/data/accounts_repository.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../settings/presentation/preferences_controller.dart';
@@ -137,10 +138,10 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                 children: [
                   Expanded(
                     flex: 2,
-                    child: TextFormField(
+                    child: MizanAmountField(
                       controller: _amountCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(labelText: l10n.t('original_amount')),
+                      labelText: l10n.t('original_amount'),
+                      currencyCode: _currency,
                       validator: (v) {
                         if (v == null || v.trim().isEmpty) return l10n.t('required_field');
                         try {
