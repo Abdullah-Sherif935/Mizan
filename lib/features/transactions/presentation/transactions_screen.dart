@@ -585,11 +585,31 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                       final cat = categories.firstWhere((c) => c.id == selectedCategoryId);
                       parts.add(cat.localizedName(l10n.isArabic));
                     }
-                    const ExportService().shareTransactionsPdf(
-                      transactions: _items,
-                      filterSummary: parts.join(' • '),
-                      isArabic: l10n.isArabic,
-                    );
+                    const ExportService()
+                        .shareTransactionsPdf(
+                          transactions: _items,
+                          filterSummary: parts.join(' • '),
+                          isArabic: l10n.isArabic,
+                        )
+                        .then((res) {
+                      if (!context.mounted || !res.savedToDeviceDownloads) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 5),
+                          content: Text(
+                            l10n.isArabic
+                                ? 'تم تنزيل التقرير في التنزيلات (Downloads/Mizan): ${res.fileName}'
+                                : 'Downloaded to Downloads/Mizan: ${res.fileName}',
+                          ),
+                          action: res.savedUri != null
+                              ? SnackBarAction(
+                                  label: l10n.isArabic ? 'فتح' : 'Open',
+                                  onPressed: () => const ExportService().openSavedFile(res),
+                                )
+                              : null,
+                        ),
+                      );
+                    });
                   },
             icon: const Icon(Icons.picture_as_pdf_outlined),
           ),

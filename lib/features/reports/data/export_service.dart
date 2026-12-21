@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:csv/csv.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -11,8 +12,75 @@ import '../../transactions/domain/transaction_model.dart';
 import '../../../domain/financial_engine/ledger_models.dart';
 import '../../../domain/financial_engine/money.dart';
 
+class ExportResult {
+  const ExportResult({
+    required this.fileName,
+    required this.mimeType,
+    this.savedUri,
+    this.savedToDeviceDownloads = false,
+  });
+
+  final String fileName;
+  final String mimeType;
+  final String? savedUri;
+  final bool savedToDeviceDownloads;
+}
+
 class ExportService {
   const ExportService();
+
+  static const _downloadsChannel = MethodChannel('com.mizan.app/downloads');
+
+  /// Saves [bytes] directly into the phone's Downloads/Mizan folder on Android (no Share Sheet!),
+  /// triggers automatic browser download on Flutter Web, and falls back cleanly on other platforms.
+  Future<ExportResult> saveOrDownloadFile({
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+  }) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final uri = await _downloadsChannel.invokeMethod<String>('saveToDownloads', {
+          'bytes': bytes,
+          'fileName': fileName,
+          'mimeType': mimeType,
+        });
+        if (uri != null && uri.isNotEmpty) {
+          return ExportResult(
+            fileName: fileName,
+            mimeType: mimeType,
+            savedUri: uri,
+            savedToDeviceDownloads: true,
+          );
+        }
+      } catch (_) {
+        // Fallback to system share if native save fails on an unusual OEM ROM
+      }
+    }
+
+    await Printing.sharePdf(bytes: bytes, filename: fileName);
+    return ExportResult(
+      fileName: fileName,
+      mimeType: mimeType,
+      savedToDeviceDownloads: kIsWeb,
+    );
+  }
+
+  /// Opens a previously saved Android content URI directly in the device's default viewer.
+  Future<bool> openSavedFile(ExportResult result) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android || result.savedUri == null) {
+      return false;
+    }
+    try {
+      final opened = await _downloadsChannel.invokeMethod<bool>('openContentUri', {
+        'uri': result.savedUri,
+        'mimeType': result.mimeType,
+      });
+      return opened ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Generates RFC-4180 CSV text of transactions using exact decimal values.
   String buildTransactionsCsv(List<TransactionRecord> transactions) {
@@ -47,13 +115,15 @@ class ExportService {
     return csv.encode(rows);
   }
 
-  Future<void> shareCsv(List<TransactionRecord> transactions) async {
+  Future<ExportResult> shareCsv(List<TransactionRecord> transactions) async {
     final text = buildTransactionsCsv(transactions);
     // Include UTF-8 BOM so Excel renders Arabic descriptions cleanly
     final bytes = Uint8List.fromList([0xEF, 0xBB, 0xBF, ...utf8.encode(text)]);
-    await Printing.sharePdf(
+    final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+    return saveOrDownloadFile(
       bytes: bytes,
-      filename: 'mizan_transactions_${DateFormat('yyyyMMdd').format(DateTime.now())}.csv',
+      fileName: 'mizan_transactions_$stamp.csv',
+      mimeType: 'text/csv',
     );
   }
 
@@ -234,7 +304,7 @@ class ExportService {
     return doc.save();
   }
 
-  Future<void> sharePdfReport({
+  Future<ExportResult> sharePdfReport({
     required DashboardSummary summary,
     required List<FinancialAccount> accounts,
     required List<TransactionRecord> transactions,
@@ -248,9 +318,11 @@ class ExportService {
       periodLabel: periodLabel,
       isArabic: isArabic,
     );
-    await Printing.sharePdf(
+    final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+    return saveOrDownloadFile(
       bytes: bytes,
-      filename: 'mizan_report_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf',
+      fileName: 'mizan_report_$stamp.pdf',
+      mimeType: 'application/pdf',
     );
   }
 
@@ -469,7 +541,7 @@ class ExportService {
     return doc.save();
   }
 
-  Future<void> shareTransactionsPdf({
+  Future<ExportResult> shareTransactionsPdf({
     required List<TransactionRecord> transactions,
     required String filterSummary,
     bool isArabic = false,
@@ -479,9 +551,11 @@ class ExportService {
       filterSummary: filterSummary,
       isArabic: isArabic,
     );
-    await Printing.sharePdf(
+    final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+    return saveOrDownloadFile(
       bytes: bytes,
-      filename: 'mizan_transactions_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf',
+      fileName: 'mizan_transactions_$stamp.pdf',
+      mimeType: 'application/pdf',
     );
   }
 }

@@ -32,6 +32,26 @@ class ReportsScreen extends ConsumerWidget {
         ? DateFormat.yMMMM(l10n.locale.languageCode).format(DateTime(period.year, period.month))
         : '${period.year}';
 
+    void notifyExportDone(ExportResult result) {
+      if (!context.mounted || !result.savedToDeviceDownloads) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 5),
+          content: Text(
+            l10n.isArabic
+                ? 'تم تنزيل الملف في التنزيلات (Downloads/Mizan): ${result.fileName}'
+                : 'Downloaded to Downloads/Mizan: ${result.fileName}',
+          ),
+          action: result.savedUri != null
+              ? SnackBarAction(
+                  label: l10n.isArabic ? 'فتح' : 'Open',
+                  onPressed: () => const ExportService().openSavedFile(result),
+                )
+              : null,
+        ),
+      );
+    }
+
     Future<void> exportPdf() async {
       final summary = summaryAsync.asData?.value;
       final accounts = ref.read(activeAccountsProvider).asData?.value ?? [];
@@ -41,13 +61,14 @@ class ReportsScreen extends ConsumerWidget {
             page: 0,
             pageSize: 100,
           );
-      await const ExportService().sharePdfReport(
+      final res = await const ExportService().sharePdfReport(
         summary: summary,
         accounts: accounts,
         transactions: txns,
         periodLabel: periodLabel,
         isArabic: l10n.isArabic,
       );
+      notifyExportDone(res);
     }
 
     Future<void> exportCsv() async {
@@ -56,7 +77,8 @@ class ReportsScreen extends ConsumerWidget {
             page: 0,
             pageSize: 500,
           );
-      await const ExportService().shareCsv(txns);
+      final res = await const ExportService().shareCsv(txns);
+      notifyExportDone(res);
     }
 
     return Scaffold(
