@@ -88,7 +88,9 @@ class DashboardScreen extends ConsumerWidget {
                 message: e.toString(),
                 onRetry: () => ref.invalidate(homeDashboardSummaryProvider),
               ),
-              data: (summary) => Column(
+              data: (summary) {
+                final totalAccountsBalance = summary.accountAssets - summary.accountLiabilities;
+                return Column(
                 children: [
                   MizanFadeSlide(
                     offsetY: 14,
@@ -137,22 +139,44 @@ class DashboardScreen extends ConsumerWidget {
                             ),
                           ),
                           Padding(
-                            padding: const EdgeInsets.all(22),
+                            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text(
-                                      l10n.t('net_worth'),
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(6),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(alpha: 0.16),
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                          child: const Icon(
+                                            Icons.account_balance_wallet_rounded,
+                                            color: Colors.white,
+                                            size: 16,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          l10n.isArabic
+                                              ? 'إجمالي الحسابات المالية'
+                                              : 'Total Accounts Balance',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13.5,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                      padding:
+                                          const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                       decoration: BoxDecoration(
                                         color: Colors.white.withValues(alpha: 0.18),
                                         borderRadius: BorderRadius.circular(20),
@@ -168,38 +192,87 @@ class DashboardScreen extends ConsumerWidget {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 10),
                                 AmountText(
-                                  money: summary.netWorth,
-                                  color: Colors.white,
+                                  money: totalAccountsBalance,
+                                  color: totalAccountsBalance.isNegative
+                                      ? const Color(0xFFFECACA)
+                                      : Colors.white,
                                   style: theme.textTheme.headlineLarge?.copyWith(
                                     fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5,
                                   ),
                                 ),
-                                const SizedBox(height: 18),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _HeroStat(
-                                        label: l10n.t('total_assets'),
-                                        child: AmountText(
-                                          money: summary.totalAssets,
-                                          color: Colors.white,
-                                          style: theme.textTheme.titleSmall,
+                                const SizedBox(height: 16),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(alpha: 0.12),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: _HeroStat(
+                                          label: l10n.t('net_worth'),
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: AlignmentDirectional.centerStart,
+                                            child: AmountText(
+                                              money: summary.netWorth,
+                                              color: summary.netWorth.isNegative
+                                                  ? const Color(0xFFFECACA)
+                                                  : Colors.white,
+                                              style: theme.textTheme.titleSmall,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    Expanded(
-                                      child: _HeroStat(
-                                        label: l10n.t('total_liabilities'),
-                                        child: AmountText(
-                                          money: summary.totalLiabilities,
-                                          color: const Color(0xFFFECACA),
-                                          style: theme.textTheme.titleSmall,
+                                      Container(
+                                        width: 1,
+                                        height: 28,
+                                        margin: const EdgeInsets.symmetric(horizontal: 8),
+                                        color: Colors.white.withValues(alpha: 0.18),
+                                      ),
+                                      Expanded(
+                                        child: _HeroStat(
+                                          label: l10n.t('total_assets'),
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: AlignmentDirectional.centerStart,
+                                            child: AmountText(
+                                              money: summary.totalAssets,
+                                              color: Colors.white,
+                                              style: theme.textTheme.titleSmall,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                      Container(
+                                        width: 1,
+                                        height: 28,
+                                        margin: const EdgeInsets.symmetric(horizontal: 8),
+                                        color: Colors.white.withValues(alpha: 0.18),
+                                      ),
+                                      Expanded(
+                                        child: _HeroStat(
+                                          label: l10n.t('total_liabilities'),
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: AlignmentDirectional.centerStart,
+                                            child: AmountText(
+                                              money: summary.totalLiabilities,
+                                              color: const Color(0xFFFECACA),
+                                              style: theme.textTheme.titleSmall,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
@@ -210,13 +283,13 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
 
-                  // Cash Flow + Debts KPI Grid
+                  // Symmetrical 2x2 KPI Grid (Income, Expenses, Owed to Me, I Owe)
                   MizanFadeSlide(
                     delayMs: 80,
                     offsetY: 12,
                     child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final cols = constraints.maxWidth >= 700 ? 5 : 2;
+                      final cols = constraints.maxWidth >= 700 ? 4 : 2;
                       final cards = [
                         _KpiCard(
                           label: l10n.t('monthly_income'),
@@ -229,18 +302,6 @@ class DashboardScreen extends ConsumerWidget {
                           icon: Icons.north_east_rounded,
                           color: AppColors.expense,
                           child: AmountText(money: summary.periodExpenses, color: AppColors.expense),
-                        ),
-                        _KpiCard(
-                          label: l10n.t('net_cash_flow'),
-                          icon: Icons.trending_up_rounded,
-                          color: summary.netCashFlow.isNegative
-                              ? AppColors.expense
-                              : AppColors.primary,
-                          child: AmountText(
-                            money: summary.netCashFlow,
-                            signed: true,
-                            colorize: true,
-                          ),
                         ),
                         _KpiCard(
                           label: l10n.t('money_owed_to_me'),
@@ -267,7 +328,7 @@ class DashboardScreen extends ConsumerWidget {
                           crossAxisCount: cols,
                           mainAxisSpacing: 10,
                           crossAxisSpacing: 10,
-                          childAspectRatio: cols == 5 ? 1.55 : 1.95,
+                          childAspectRatio: cols == 4 ? 1.65 : 1.95,
                         ),
                         itemBuilder: (_, i) => cards[i],
                       );
@@ -275,7 +336,8 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   ),
                 ],
-              ),
+              );
+              },
             ),
 
             const SizedBox(height: 22),
