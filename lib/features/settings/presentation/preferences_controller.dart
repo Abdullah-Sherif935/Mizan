@@ -21,6 +21,7 @@ class UserPreferences {
     this.debtRemindersEnabled = true,
     this.recurringRemindersEnabled = true,
     this.budgetAlertsEnabled = true,
+    this.isLoaded = false,
   });
 
   final ThemeMode themeMode;
@@ -37,6 +38,7 @@ class UserPreferences {
   final bool debtRemindersEnabled;
   final bool recurringRemindersEnabled;
   final bool budgetAlertsEnabled;
+  final bool isLoaded;
 
   Locale get locale => Locale(localeCode);
 
@@ -55,6 +57,7 @@ class UserPreferences {
     bool? debtRemindersEnabled,
     bool? recurringRemindersEnabled,
     bool? budgetAlertsEnabled,
+    bool? isLoaded,
   }) {
     return UserPreferences(
       themeMode: themeMode ?? this.themeMode,
@@ -71,6 +74,7 @@ class UserPreferences {
       debtRemindersEnabled: debtRemindersEnabled ?? this.debtRemindersEnabled,
       recurringRemindersEnabled: recurringRemindersEnabled ?? this.recurringRemindersEnabled,
       budgetAlertsEnabled: budgetAlertsEnabled ?? this.budgetAlertsEnabled,
+      isLoaded: isLoaded ?? this.isLoaded,
     );
   }
 
@@ -113,6 +117,7 @@ class UserPreferences {
       debtRemindersEnabled: (map['debt_reminders_enabled'] as bool?) ?? true,
       recurringRemindersEnabled: (map['recurring_reminders_enabled'] as bool?) ?? true,
       budgetAlertsEnabled: (map['budget_alerts_enabled'] as bool?) ?? true,
+      isLoaded: true,
     );
   }
 }
@@ -156,6 +161,7 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
       debtRemindersEnabled: prefs.getBool(_kDebtNotif) ?? true,
       recurringRemindersEnabled: prefs.getBool(_kRecurringNotif) ?? true,
       budgetAlertsEnabled: prefs.getBool(_kBudgetNotif) ?? true,
+      isLoaded: true,
     );
     state = local;
 
