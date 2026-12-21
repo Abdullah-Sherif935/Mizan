@@ -191,6 +191,7 @@ class MizanAmbientBackground extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Stack(
+      fit: StackFit.expand,
       children: [
         Positioned.fill(
           child: AnimatedContainer(

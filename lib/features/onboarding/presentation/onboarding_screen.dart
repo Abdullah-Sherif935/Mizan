@@ -249,34 +249,51 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 children: [
                   // Top Bar: Brand + Language Switch + Skip
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
                     child: Row(
                       children: [
-                        const MizanLogoBadge(size: 34),
-                        const SizedBox(width: 8),
-                        Text(
-                          isAr ? 'ميزان' : 'Mizan',
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        if (widget.isUpdateTour) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppColors.primary.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              isAr ? 'دليل الميزات' : 'Guide',
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primary,
+                        Expanded(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const MizanLogoBadge(size: 34),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  isAr ? 'ميزان' : 'Mizan',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
                               ),
-                            ),
+                              if (widget.isUpdateTour) ...[
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Container(
+                                    padding:
+                                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primary.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      isAr ? 'دليل الميزات' : 'Guide',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
-                        const Spacer(),
+                        ),
+                        const SizedBox(width: 6),
                         // Quick AR / EN language toggle right inside Onboarding
                         InkWell(
                           borderRadius: BorderRadius.circular(14),
@@ -284,7 +301,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               .read(preferencesProvider.notifier)
                               .setLocale(isAr ? 'en' : 'ar'),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                             decoration: BoxDecoration(
                               color: theme.colorScheme.surfaceContainerHighest
                                   .withValues(alpha: isDark ? 0.5 : 0.7),
@@ -298,8 +315,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                            minimumSize: const Size(44, 36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
                           onPressed: widget.onComplete,
                           child: Text(
                             isAr ? 'تخطي' : 'Skip',

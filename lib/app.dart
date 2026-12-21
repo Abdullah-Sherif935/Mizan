@@ -236,102 +236,105 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
         final opaqueBg = isDark ? const Color(0xFF070F1C) : const Color(0xFFF3F8F7);
 
         return MizanAmbientBackground(
-          child: Stack(
-            children: [
-              // Completely unmount from paint tree while locked/shielded or touring onboarding
-              Offstage(
-                offstage: hideAppContent || showOnboarding,
-                child: child ?? const SizedBox.shrink(),
-              ),
-              if (showOnboarding)
-                Positioned.fill(
-                  child: OnboardingScreen(
-                    isUpdateTour: currentUser != null,
-                    onComplete: () {
-                      ref.read(preferencesProvider.notifier).markOnboardingSeen();
-                    },
-                  ),
+          child: SizedBox.expand(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Completely hide from paint & hit-testing while locked/shielded or touring onboarding
+                Offstage(
+                  offstage: hideAppContent || showOnboarding,
+                  child: child ?? const SizedBox.shrink(),
                 ),
-              if (hideAppContent)
-                Positioned.fill(
-                  child: Material(
-                    color: opaqueBg,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: isDark
-                              ? const [Color(0xFF070F1C), Color(0xFF0B192C), Color(0xFF07131E)]
-                              : const [Color(0xFFF0F9F8), Color(0xFFF7FAFC), Color(0xFFECFDF5)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
+                if (showOnboarding)
+                  Positioned.fill(
+                    child: OnboardingScreen(
+                      isUpdateTour: currentUser != null,
+                      onComplete: () {
+                        ref.read(preferencesProvider.notifier).markOnboardingSeen();
+                      },
+                    ),
+                  ),
+                if (hideAppContent)
+                  Positioned.fill(
+                    child: Material(
+                      color: opaqueBg,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: isDark
+                                ? const [Color(0xFF070F1C), Color(0xFF0B192C), Color(0xFF07131E)]
+                                : const [Color(0xFFF0F9F8), Color(0xFFF7FAFC), Color(0xFFECFDF5)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
                         ),
-                      ),
-                      child: SafeArea(
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(28),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const MizanLogoBadge(size: 80),
-                                if (_isLocked) ...[
-                                  const SizedBox(height: 22),
-                                  Container(
-                                    padding: const EdgeInsets.all(16),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primary.withValues(alpha: 0.16),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: AppColors.primary.withValues(alpha: 0.35),
-                                        width: 1.5,
+                        child: SafeArea(
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(28),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const MizanLogoBadge(size: 80),
+                                  if (_isLocked) ...[
+                                    const SizedBox(height: 22),
+                                    Container(
+                                      padding: const EdgeInsets.all(16),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primary.withValues(alpha: 0.16),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: AppColors.primary.withValues(alpha: 0.35),
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.fingerprint_rounded,
+                                        size: 40,
+                                        color: AppColors.primary,
                                       ),
                                     ),
-                                    child: const Icon(
-                                      Icons.fingerprint_rounded,
-                                      size: 40,
-                                      color: AppColors.primary,
+                                    const SizedBox(height: 18),
+                                    Text(
+                                      isAr ? 'ميزان مقفول' : 'Mizan is Locked',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .headlineSmall
+                                          ?.copyWith(fontWeight: FontWeight.w800),
                                     ),
-                                  ),
-                                  const SizedBox(height: 18),
-                                  Text(
-                                    isAr ? 'ميزان مقفول' : 'Mizan is Locked',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .headlineSmall
-                                        ?.copyWith(fontWeight: FontWeight.w800),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    isAr
-                                        ? 'استخدم البصمة أو رمز قفل الهاتف للوصول إلى حساباتك المالية.'
-                                        : 'Use your fingerprint, face, or device PIN to access your finances.',
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                        ),
-                                  ),
-                                  const SizedBox(height: 26),
-                                  FilledButton.icon(
-                                    style: FilledButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 28, vertical: 14),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      isAr
+                                          ? 'استخدم البصمة أو رمز قفل الهاتف للوصول إلى حساباتك المالية.'
+                                          : 'Use your fingerprint, face, or device PIN to access your finances.',
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          ),
                                     ),
-                                    onPressed: _authenticating ? null : _unlockWithBiometrics,
-                                    icon: const Icon(Icons.lock_open_rounded),
-                                    label: Text(
-                                      isAr ? 'فتح التطبيق' : 'Unlock Mizan',
+                                    const SizedBox(height: 26),
+                                    FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 28, vertical: 14),
+                                      ),
+                                      onPressed: _authenticating ? null : _unlockWithBiometrics,
+                                      icon: const Icon(Icons.lock_open_rounded),
+                                      label: Text(
+                                        isAr ? 'فتح التطبيق' : 'Unlock Mizan',
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         );
       },
