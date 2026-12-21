@@ -17,8 +17,8 @@ class AppVersion {
 
   /// Fallback version kept in sync with pubspec.yaml (used on Web/desktop/tests;
   /// Android always reads the true installed APK version via PackageManager).
-  static const String fallbackVersion = '1.0.10';
-  static const int fallbackBuildNumber = 11;
+  static const String fallbackVersion = '1.0.11';
+  static const int fallbackBuildNumber = 12;
 
   static String normalize(String raw) {
     var v = raw.trim();
