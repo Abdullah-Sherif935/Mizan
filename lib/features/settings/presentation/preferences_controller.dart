@@ -6,6 +6,10 @@ import '../../../core/config/supabase_client.dart';
 import '../../auth/data/auth_repository.dart';
 
 class UserPreferences {
+  /// Increment this number on major feature releases to show the updated Welcome Tour
+  /// automatically once after app updates (as well as on every first-time install).
+  static const int currentOnboardingVersion = 1;
+
   const UserPreferences({
     this.themeMode = ThemeMode.system,
     this.localeCode = 'en',
@@ -21,6 +25,7 @@ class UserPreferences {
     this.debtRemindersEnabled = true,
     this.recurringRemindersEnabled = true,
     this.budgetAlertsEnabled = true,
+    this.seenOnboardingVersion = 0,
     this.isLoaded = false,
   });
 
@@ -38,9 +43,12 @@ class UserPreferences {
   final bool debtRemindersEnabled;
   final bool recurringRemindersEnabled;
   final bool budgetAlertsEnabled;
+  final int seenOnboardingVersion;
   final bool isLoaded;
 
   Locale get locale => Locale(localeCode);
+  bool get shouldShowOnboarding =>
+      isLoaded && seenOnboardingVersion < currentOnboardingVersion;
 
   UserPreferences copyWith({
     ThemeMode? themeMode,
@@ -57,6 +65,7 @@ class UserPreferences {
     bool? debtRemindersEnabled,
     bool? recurringRemindersEnabled,
     bool? budgetAlertsEnabled,
+    int? seenOnboardingVersion,
     bool? isLoaded,
   }) {
     return UserPreferences(
@@ -74,6 +83,7 @@ class UserPreferences {
       debtRemindersEnabled: debtRemindersEnabled ?? this.debtRemindersEnabled,
       recurringRemindersEnabled: recurringRemindersEnabled ?? this.recurringRemindersEnabled,
       budgetAlertsEnabled: budgetAlertsEnabled ?? this.budgetAlertsEnabled,
+      seenOnboardingVersion: seenOnboardingVersion ?? this.seenOnboardingVersion,
       isLoaded: isLoaded ?? this.isLoaded,
     );
   }
@@ -136,6 +146,7 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
   static const _kDebtNotif = 'mizan_debt_notif';
   static const _kRecurringNotif = 'mizan_recurring_notif';
   static const _kBudgetNotif = 'mizan_budget_notif';
+  static const _kOnboardingVer = 'mizan_seen_onboarding_v';
 
   @override
   UserPreferences build() {
@@ -147,9 +158,14 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
 
   Future<void> _loadInitial() async {
     final prefs = await SharedPreferences.getInstance();
+    final systemIsAr =
+        WidgetsBinding.instance.platformDispatcher.locale.languageCode.toLowerCase() == 'ar';
+    final savedLocale = prefs.getString(_kLocale);
+    final seenOnboarding = prefs.getInt(_kOnboardingVer) ?? 0;
+
     final local = UserPreferences(
       themeMode: UserPreferences._parseTheme(prefs.getString(_kTheme)),
-      localeCode: prefs.getString(_kLocale) ?? 'en',
+      localeCode: savedLocale ?? (systemIsAr ? 'ar' : 'en'),
       defaultCurrency: prefs.getString(_kCurrency) ?? 'EGP',
       hideBalances: prefs.getBool(_kHide) ?? false,
       biometricLockEnabled: prefs.getBool(_kBio) ?? false,
@@ -161,6 +177,7 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
       debtRemindersEnabled: prefs.getBool(_kDebtNotif) ?? true,
       recurringRemindersEnabled: prefs.getBool(_kRecurringNotif) ?? true,
       budgetAlertsEnabled: prefs.getBool(_kBudgetNotif) ?? true,
+      seenOnboardingVersion: seenOnboarding,
       isLoaded: true,
     );
     state = local;
@@ -174,7 +191,9 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
             .eq('user_id', user.id)
             .maybeSingle();
         if (row != null) {
-          final remote = UserPreferences.fromMap(row);
+          final remote = UserPreferences.fromMap(row).copyWith(
+            seenOnboardingVersion: state.seenOnboardingVersion,
+          );
           state = remote;
           await _saveLocal(remote);
         }
@@ -182,6 +201,12 @@ class PreferencesNotifier extends Notifier<UserPreferences> {
         // Offline — keep local preferences
       }
     }
+  }
+
+  Future<void> markOnboardingSeen() async {
+    state = state.copyWith(seenOnboardingVersion: UserPreferences.currentOnboardingVersion);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kOnboardingVer, UserPreferences.currentOnboardingVersion);
   }
 
   Future<void> _saveLocal(UserPreferences p) async {

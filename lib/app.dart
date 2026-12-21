@@ -17,6 +17,7 @@ import 'features/categories/data/categories_repository.dart';
 import 'features/circles/data/circles_repository.dart';
 import 'features/dashboard/data/dashboard_repository.dart';
 import 'features/debts/data/debts_repository.dart';
+import 'features/onboarding/presentation/onboarding_screen.dart';
 import 'features/projects/data/projects_repository.dart';
 import 'features/recurring/data/recurring_repository.dart';
 import 'features/savings_goals/data/savings_goals_repository.dart';
@@ -231,16 +232,26 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
         final isDark = Theme.of(context).brightness == Brightness.dark;
         final waitingColdPrefs = !kIsWeb && currentUser != null && !prefs.isLoaded;
         final hideAppContent = _isLocked || _privacyShield || waitingColdPrefs;
+        final showOnboarding = !hideAppContent && prefs.shouldShowOnboarding;
         final opaqueBg = isDark ? const Color(0xFF070F1C) : const Color(0xFFF3F8F7);
 
         return MizanAmbientBackground(
           child: Stack(
             children: [
-              // Completely unmount from paint tree while locked/shielded so zero financial pixels ever bleed through
+              // Completely unmount from paint tree while locked/shielded or touring onboarding
               Offstage(
-                offstage: hideAppContent,
+                offstage: hideAppContent || showOnboarding,
                 child: child ?? const SizedBox.shrink(),
               ),
+              if (showOnboarding)
+                Positioned.fill(
+                  child: OnboardingScreen(
+                    isUpdateTour: currentUser != null,
+                    onComplete: () {
+                      ref.read(preferencesProvider.notifier).markOnboardingSeen();
+                    },
+                  ),
+                ),
               if (hideAppContent)
                 Positioned.fill(
                   child: Material(

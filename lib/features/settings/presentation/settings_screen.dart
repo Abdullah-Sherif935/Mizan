@@ -8,6 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../domain/financial_engine/money.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../onboarding/presentation/onboarding_screen.dart';
 import '../../sync/data/sync_engine.dart';
 import 'preferences_controller.dart';
 
@@ -540,6 +541,24 @@ class SettingsScreen extends ConsumerWidget {
                   title: Text(l10n.t('savings_goals')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.push('/goals'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.auto_stories_outlined, color: AppColors.primary),
+                  title: Text(
+                    l10n.isArabic ? 'دليل الاستخدام والجولة التعريفية' : 'App Tour & Feature Guide',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.of(context, rootNavigator: true).push(
+                      MaterialPageRoute<void>(
+                        builder: (routeCtx) => OnboardingScreen(
+                          isUpdateTour: true,
+                          onComplete: () => Navigator.of(routeCtx).pop(),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
