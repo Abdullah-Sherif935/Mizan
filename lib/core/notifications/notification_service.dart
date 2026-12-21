@@ -36,12 +36,45 @@ class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
 
-  static const _chDailyId = 'mizan_daily_reminders';
-  static const _chDebtId = 'mizan_debt_reminders';
-  static const _chRecurringId = 'mizan_recurring_reminders';
-  static const _chBudgetId = 'mizan_budget_alerts';
-  static const _chCircleId = 'mizan_circle_reminders';
-  static const _chPushId = 'mizan_push_channel';
+  // v2 audible channels (forces fresh Android 8+ channel creation with explicit sound & vibration)
+  static const _chDailyId = 'mizan_daily_reminders_v2';
+  static const _chDebtId = 'mizan_debt_reminders_v2';
+  static const _chRecurringId = 'mizan_recurring_reminders_v2';
+  static const _chBudgetId = 'mizan_budget_alerts_v2';
+  static const _chCircleId = 'mizan_circle_reminders_v2';
+  static const _chPushId = 'mizan_push_channel_v2';
+
+  static const _legacyChannelIds = [
+    'mizan_daily_reminders',
+    'mizan_debt_reminders',
+    'mizan_recurring_reminders',
+    'mizan_budget_alerts',
+    'mizan_circle_reminders',
+    'mizan_push_channel',
+  ];
+
+  static NotificationDetails _audibleDetails(String channelId, String channelName) {
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        channelId,
+        channelName,
+        importance: Importance.max,
+        priority: Priority.max,
+        playSound: true,
+        enableVibration: true,
+        enableLights: true,
+        audioAttributesUsage: AudioAttributesUsage.notification,
+        category: AndroidNotificationCategory.reminder,
+        visibility: NotificationVisibility.public,
+        icon: '@mipmap/ic_launcher',
+      ),
+      iOS: const DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
+    );
+  }
 
   static const int _dailyReminderId = 1001;
   static const int _debtBaseId = 2000;
@@ -120,42 +153,73 @@ class NotificationService {
         _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     if (androidPlugin == null) return;
 
+    // Remove legacy v1 channels so Android Settings only shows fresh audible v2 channels
+    for (final legacyId in _legacyChannelIds) {
+      try {
+        await androidPlugin.deleteNotificationChannel(channelId: legacyId);
+      } catch (_) {}
+    }
+
     const channels = [
       AndroidNotificationChannel(
         _chDailyId,
         'Daily Expense Reminders',
         description: 'Daily reminder to log your income and expenses in Mizan.',
-        importance: Importance.high,
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        enableLights: true,
+        audioAttributesUsage: AudioAttributesUsage.notification,
       ),
       AndroidNotificationChannel(
         _chDebtId,
         'Debt Due Reminders',
         description: 'Reminders before and on personal debt due dates.',
-        importance: Importance.high,
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        enableLights: true,
+        audioAttributesUsage: AudioAttributesUsage.notification,
       ),
       AndroidNotificationChannel(
         _chRecurringId,
         'Recurring Bills & Income',
         description: 'Reminders when recurring bills, rent, or salary are due.',
-        importance: Importance.high,
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        enableLights: true,
+        audioAttributesUsage: AudioAttributesUsage.notification,
       ),
       AndroidNotificationChannel(
         _chBudgetId,
         'Budget Limit Alerts',
         description: 'Alerts when spending approaches or exceeds a monthly budget.',
-        importance: Importance.high,
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        enableLights: true,
+        audioAttributesUsage: AudioAttributesUsage.notification,
       ),
       AndroidNotificationChannel(
         _chCircleId,
         'Savings Circle Reminders',
         description: 'Monthly payment and payout turn reminders for your savings circles (Gam’eya).',
-        importance: Importance.high,
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        enableLights: true,
+        audioAttributesUsage: AudioAttributesUsage.notification,
       ),
       AndroidNotificationChannel(
         _chPushId,
         'Mizan Updates & Push Alerts',
         description: 'Important announcements and real-time push notifications from Mizan.',
-        importance: Importance.high,
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        enableLights: true,
+        audioAttributesUsage: AudioAttributesUsage.notification,
       ),
     ];
 
@@ -181,16 +245,7 @@ class NotificationService {
           id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
           title: title,
           body: body,
-          notificationDetails: const NotificationDetails(
-            android: AndroidNotificationDetails(
-              _chPushId,
-              'Mizan Updates & Push Alerts',
-              importance: Importance.high,
-              priority: Priority.high,
-              icon: '@mipmap/ic_launcher',
-            ),
-            iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-          ),
+          notificationDetails: _audibleDetails(_chPushId, 'Mizan Updates & Push Alerts'),
         );
       });
 
@@ -346,16 +401,7 @@ class NotificationService {
               ? 'لا تنسَ تسجيل مصروفاتك ومعاملاتك اليوم للحفاظ على دقة حساباتك.'
               : 'Remember to log today’s expenses and income to keep your balances accurate.',
           scheduledDate: scheduled,
-          notificationDetails: const NotificationDetails(
-            android: AndroidNotificationDetails(
-              _chDailyId,
-              'Daily Expense Reminders',
-              importance: Importance.high,
-              priority: Priority.high,
-              icon: '@mipmap/ic_launcher',
-            ),
-            iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-          ),
+          notificationDetails: _audibleDetails(_chDailyId, 'Daily Expense Reminders'),
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           matchDateTimeComponents: DateTimeComponents.time,
         );
@@ -385,16 +431,7 @@ class NotificationService {
                   ? '${d.counterpartyName}: متبقي ${d.remainingAmount.format()}'
                   : '${d.counterpartyName}: ${d.remainingAmount.format()} remaining',
               scheduledDate: dayBefore,
-              notificationDetails: const NotificationDetails(
-                android: AndroidNotificationDetails(
-                  _chDebtId,
-                  'Debt Due Reminders',
-                  importance: Importance.high,
-                  priority: Priority.high,
-                  icon: '@mipmap/ic_launcher',
-                ),
-                iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-              ),
+              notificationDetails: _audibleDetails(_chDebtId, 'Debt Due Reminders'),
               androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
             );
           }
@@ -407,16 +444,7 @@ class NotificationService {
                   ? '${d.counterpartyName}: المتبقي ${d.remainingAmount.format()}'
                   : '${d.counterpartyName}: ${d.remainingAmount.format()} is due today',
               scheduledDate: onDay,
-              notificationDetails: const NotificationDetails(
-                android: AndroidNotificationDetails(
-                  _chDebtId,
-                  'Debt Due Reminders',
-                  importance: Importance.high,
-                  priority: Priority.high,
-                  icon: '@mipmap/ic_launcher',
-                ),
-                iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-              ),
+              notificationDetails: _audibleDetails(_chDebtId, 'Debt Due Reminders'),
               androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
             );
           }
@@ -455,16 +483,7 @@ class NotificationService {
                 ? 'المبلغ المحدد: ${rem.plannedAmount.format()}$noteSuffix'
                 : 'Planned amount: ${rem.plannedAmount.format()}$noteSuffix',
             scheduledDate: scheduled,
-            notificationDetails: const NotificationDetails(
-              android: AndroidNotificationDetails(
-                _chDebtId,
-                'Debt Due Reminders',
-                importance: Importance.high,
-                priority: Priority.high,
-                icon: '@mipmap/ic_launcher',
-              ),
-              iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-            ),
+            notificationDetails: _audibleDetails(_chDebtId, 'Debt Due Reminders'),
             androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           );
           instIdx++;
@@ -488,16 +507,7 @@ class NotificationService {
                   ? '${r.title} (${r.amount.format()})'
                   : '${r.title} (${r.amount.format()}) is scheduled today.',
               scheduledDate: runAt,
-              notificationDetails: const NotificationDetails(
-                android: AndroidNotificationDetails(
-                  _chRecurringId,
-                  'Recurring Bills & Income',
-                  importance: Importance.high,
-                  priority: Priority.high,
-                  icon: '@mipmap/ic_launcher',
-                ),
-                iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-              ),
+              notificationDetails: _audibleDetails(_chRecurringId, 'Recurring Bills & Income'),
               androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
             );
           }
@@ -529,16 +539,7 @@ class NotificationService {
                       ? 'متبقي ${circle.reminderDaysBefore} يوم على سداد قسط شهر $nextMonth (${circle.monthlyAmount.format()})'
                       : '${circle.reminderDaysBefore} day(s) left for Month $nextMonth installment (${circle.monthlyAmount.format()})',
                   scheduledDate: beforeDay,
-                  notificationDetails: const NotificationDetails(
-                    android: AndroidNotificationDetails(
-                      _chCircleId,
-                      'Savings Circle Reminders',
-                      importance: Importance.high,
-                      priority: Priority.high,
-                      icon: '@mipmap/ic_launcher',
-                    ),
-                    iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-                  ),
+                  notificationDetails: _audibleDetails(_chCircleId, 'Savings Circle Reminders'),
                   androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
                 );
               }
@@ -553,16 +554,7 @@ class NotificationService {
                     ? 'قسط شهر $nextMonth: ${circle.monthlyAmount.format()} (يوم ${circle.paymentDay} من الشهر)'
                     : 'Month $nextMonth installment: ${circle.monthlyAmount.format()} (Day ${circle.paymentDay})',
                 scheduledDate: onDay,
-                notificationDetails: const NotificationDetails(
-                  android: AndroidNotificationDetails(
-                    _chCircleId,
-                    'Savings Circle Reminders',
-                    importance: Importance.high,
-                    priority: Priority.high,
-                    icon: '@mipmap/ic_launcher',
-                  ),
-                  iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-                ),
+                notificationDetails: _audibleDetails(_chCircleId, 'Savings Circle Reminders'),
                 androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
               );
             }
@@ -584,16 +576,7 @@ class NotificationService {
                     ? 'دور شهر ${nextPayout.monthNumber}: ${nextPayout.expectedAmount.format()}'
                     : 'Month ${nextPayout.monthNumber} payout: ${nextPayout.expectedAmount.format()}',
                 scheduledDate: pSched,
-                notificationDetails: const NotificationDetails(
-                  android: AndroidNotificationDetails(
-                    _chCircleId,
-                    'Savings Circle Reminders',
-                    importance: Importance.high,
-                    priority: Priority.high,
-                    icon: '@mipmap/ic_launcher',
-                  ),
-                  iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-                ),
+                notificationDetails: _audibleDetails(_chCircleId, 'Savings Circle Reminders'),
                 androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
               );
             }
@@ -639,16 +622,7 @@ class NotificationService {
           id: _budgetBaseId + (idx++),
           title: title,
           body: body,
-          notificationDetails: const NotificationDetails(
-            android: AndroidNotificationDetails(
-              _chBudgetId,
-              'Budget Limit Alerts',
-              importance: Importance.high,
-              priority: Priority.high,
-              icon: '@mipmap/ic_launcher',
-            ),
-            iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-          ),
+          notificationDetails: _audibleDetails(_chBudgetId, 'Budget Limit Alerts'),
         );
       } catch (_) {}
     }
@@ -678,16 +652,7 @@ class NotificationService {
           id: _projectBudgetBaseId + (projIdx++),
           title: title,
           body: body,
-          notificationDetails: const NotificationDetails(
-            android: AndroidNotificationDetails(
-              _chBudgetId,
-              'Budget Limit Alerts',
-              importance: Importance.high,
-              priority: Priority.high,
-              icon: '@mipmap/ic_launcher',
-            ),
-            iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-          ),
+          notificationDetails: _audibleDetails(_chBudgetId, 'Budget Limit Alerts'),
         );
       } catch (_) {}
     }
@@ -706,16 +671,7 @@ class NotificationService {
       body: isArabic
           ? 'نظام الإشعارات في الخلفية يعمل بنجاح! ستصلك تنبيهات الديون والميزانية والتذكير اليومي.'
           : 'Background notifications are active! You will receive debt, budget, and daily reminders.',
-      notificationDetails: const NotificationDetails(
-        android: AndroidNotificationDetails(
-          _chPushId,
-          'Mizan Updates & Push Alerts',
-          importance: Importance.high,
-          priority: Priority.high,
-          icon: '@mipmap/ic_launcher',
-        ),
-        iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-      ),
+      notificationDetails: _audibleDetails(_chPushId, 'Mizan Updates & Push Alerts'),
     );
     return true;
   }
