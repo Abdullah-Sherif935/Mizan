@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widget/home_widget_service.dart';
 import '../../features/accounts/presentation/account_form_sheet.dart';
 import '../../features/circles/presentation/circle_form_sheet.dart';
 import '../../features/debts/presentation/debt_form_sheet.dart';
@@ -51,6 +52,17 @@ class _MizanShellScaffoldState extends ConsumerState<MizanShellScaffold>
       vsync: this,
       duration: const Duration(milliseconds: 260),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _consumeWidgetActionIfReady());
+  }
+
+  void _consumeWidgetActionIfReady() {
+    if (!mounted) return;
+    if (ref.read(widgetActionBlockedProvider)) return;
+    final action = ref.read(pendingWidgetActionProvider);
+    final tabIdx = widgetActionToTransactionTab(action);
+    if (tabIdx == null) return;
+    ref.read(pendingWidgetActionProvider.notifier).clear();
+    _openTransactionSheet(tabIdx);
   }
 
   @override
@@ -201,6 +213,17 @@ class _MizanShellScaffoldState extends ConsumerState<MizanShellScaffold>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String?>(pendingWidgetActionProvider, (_, next) {
+      if (next != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _consumeWidgetActionIfReady());
+      }
+    });
+    ref.listen<bool>(widgetActionBlockedProvider, (prev, blocked) {
+      if (prev == true && !blocked) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _consumeWidgetActionIfReady());
+      }
+    });
+
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;

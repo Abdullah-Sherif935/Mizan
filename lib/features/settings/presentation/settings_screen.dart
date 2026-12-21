@@ -11,6 +11,7 @@ import '../../auth/data/auth_repository.dart';
 import '../../onboarding/presentation/onboarding_screen.dart';
 import '../../sync/data/sync_engine.dart';
 import 'app_update_widgets.dart';
+import 'home_widget_settings_card.dart';
 import 'preferences_controller.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -506,6 +507,11 @@ class SettingsScreen extends ConsumerWidget {
 
           // Automatic In-App GitHub Releases Updater
           const AppUpdateSettingsCard(),
+
+          const SizedBox(height: 14),
+
+          // Android Home Screen Widget Shortcut & Period Default
+          const HomeWidgetSettingsCard(),
 
           const SizedBox(height: 14),
 

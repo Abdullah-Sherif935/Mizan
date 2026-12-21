@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mizan_widget_label">ميزان — الملخص المالي السريع</string>
+    <string name="mizan_widget_description">عرض سريع لإجمالي الحسابات والدخل والمصروفات مع فلتر شهري / سنوي / الكل وأزرار إضافة مصروف ودخل فورية.</string>
+</resources>

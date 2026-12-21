@@ -148,10 +148,10 @@ jobs:
             Download **`Mizan.apk`** below or update automatically from inside **Mizan → Settings → App Updates** (in-place update without uninstalling or losing any data).
 
             ### Highlights in v${{ steps.meta.outputs.version }}
+            - **Android Home Screen Widget (ويدجت الشاشة الرئيسية)**: Sleek fintech widget with Total Accounts Balance, Income, Expenses, instant on-widget **Monthly / Yearly / All-Time** filter toggle, and 1-tap **+ Expense** / **+ Income** quick actions right from your phone home screen.
             - **Automatic In-App Updates (GitHub OTA)**: Detects new releases automatically, notifies users, compares Installed vs Latest version inside Settings, downloads the APK with live progress, and installs in-place without losing data.
             - **Executive Reports Screen**: Monthly / Yearly / All-Time period filter, Savings Rate gauge, Smart Insights, Interactive Category/Project Donut Chart, Monthly Cashflow Bar Chart, Top 5 Expenses, and Direct PDF/CSV download to `Downloads/Mizan`.
             - **Home Hero Card & Calculator Keypad**: Shows Total Financial Accounts Balance at top with a sleek 2x2 KPI layout, plus a built-in Decimal fintech calculator (`+ - × ÷`, `00`, `000`) on all amount fields.
             - **Bank-Grade Security & Alerts**: 100% opaque Biometric App Lock + Android Recents privacy shield, audible v2 notification channels, and a 6-page bilingual Welcome & Feature Tour.
-            - **Savings Circles (الجمعيات) & Universal Offline-First**: Full offline CRUD with silent FIFO background sync.
           files: |
             build/app/outputs/flutter-apk/Mizan.apk

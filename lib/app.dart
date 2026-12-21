@@ -11,6 +11,7 @@ import 'core/router/app_router.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/update/app_update_service.dart';
+import 'core/widget/home_widget_service.dart';
 import 'features/accounts/data/accounts_repository.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/budgets/data/budgets_repository.dart';
@@ -48,10 +49,22 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HomeWidgetService.instance.registerActionListener((action) {
+      if (mounted) {
+        ref.read(pendingWidgetActionProvider.notifier).setAction(action);
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(
           ref.read(appUpdateControllerProvider.notifier).checkForUpdates(silent: true),
+        );
+        unawaited(
+          HomeWidgetService.instance.consumePendingAction().then((action) {
+            if (mounted && action != null) {
+              ref.read(pendingWidgetActionProvider.notifier).setAction(action);
+            }
+          }),
         );
       }
     });
@@ -206,6 +219,21 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
       }
     });
 
+    // Keep Android Home Screen Widget live-synced whenever balances, transactions, or prefs change
+    ref.listen<AsyncValue<DashboardSummary>>(homeDashboardSummaryProvider, (_, next) {
+      if (next.hasValue) {
+        unawaited(syncHomeWidgetData(ref));
+      }
+    });
+    ref.listen<UserPreferences>(preferencesProvider, (prev, next) {
+      if (prev != null &&
+          (prev.localeCode != next.localeCode ||
+              prev.hideBalances != next.hideBalances ||
+              prev.defaultCurrency != next.defaultCurrency)) {
+        unawaited(syncHomeWidgetData(ref));
+      }
+    });
+
     // Keep scheduled background reminders synced whenever debts, installment schedules, or recurring rules update
     ref.listen<AsyncValue<List<DebtRecord>>>(debtsListProvider, (_, next) {
       if (next.hasValue) {
@@ -247,6 +275,12 @@ class _MizanAppState extends ConsumerState<MizanApp> with WidgetsBindingObserver
         final waitingColdPrefs = !kIsWeb && currentUser != null && !prefs.isLoaded;
         final hideAppContent = _isLocked || _privacyShield || waitingColdPrefs;
         final showOnboarding = !hideAppContent && prefs.shouldShowOnboarding;
+        final blocked = hideAppContent || showOnboarding;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            ref.read(widgetActionBlockedProvider.notifier).setBlocked(blocked);
+          }
+        });
         final opaqueBg = isDark ? const Color(0xFF070F1C) : const Color(0xFFF3F8F7);
 
         return MizanAmbientBackground(

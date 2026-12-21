@@ -60,6 +60,20 @@
             </intent-filter>
         </receiver>
 
+        <!-- Mizan Home Screen App Widget (Monthly / Yearly / All-Time + Quick Expense/Income) -->
+        <receiver
+            android:name=".MizanHomeWidgetProvider"
+            android:exported="true"
+            android:label="@string/mizan_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.mizan.app.widget.ACTION_CYCLE_PERIOD" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mizan_home_widget_info" />
+        </receiver>
+
         <!-- Secure FileProvider for seamless in-app APK updates -->
         <provider
             android:name="androidx.core.content.FileProvider"
